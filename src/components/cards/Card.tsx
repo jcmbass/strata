@@ -1,12 +1,15 @@
-import { memo, useCallback } from "react";
+import { memo, useCallback, useMemo } from "react";
 import type { CardData } from "../../types";
 import { useDrag } from "../../hooks/useDrag";
 import { useResize } from "../../hooks/useResize";
 import { useCanvasDispatch, useCanvasState } from "../../context/CanvasContext";
+import { RichLabelChips } from "./RichLabelChips";
 
 interface CardProps {
   card: CardData;
 }
+
+const CHIP_AREA_HEIGHT = 56;
 
 export const Card = memo(function Card({ card }: CardProps) {
   const dispatch = useCanvasDispatch();
@@ -35,6 +38,8 @@ export const Card = memo(function Card({ card }: CardProps) {
   const drag = useDrag(handleDragEnd, viewport.scale);
   const resize = useResize(handleResize, viewport.scale);
 
+  const chipWidth = useMemo(() => size.width - 32, [size.width]);
+
   return (
     <div
       className="absolute rounded-xl border border-card-border bg-card-bg shadow-lg"
@@ -59,7 +64,7 @@ export const Card = memo(function Card({ card }: CardProps) {
           {title}
         </div>
         <div className="flex gap-1.5">
-          {serviceIcons.slice(0, 3).map((si) => (
+          {serviceIcons.slice(0, 2).map((si) => (
             <span
               key={si.id}
               className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium"
@@ -73,22 +78,13 @@ export const Card = memo(function Card({ card }: CardProps) {
 
       <div
         className="p-4 text-sm text-text-secondary leading-relaxed select-none overflow-hidden"
-        style={{ height: "calc(100% - 42px)" }}
       >
-        <p>{content}</p>
+        <p className="mb-3">{content}</p>
 
-        {connectedTo.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {connectedTo.map((connId) => (
-              <span
-                key={connId}
-                className="inline-flex rounded-md bg-accent-glow px-2 py-0.5 text-xs text-accent"
-              >
-                {connId}
-              </span>
-            ))}
-          </div>
-        )}
+        <div className="border-t border-card-border/50 pt-3">
+          <p className="text-xs text-text-muted mb-2 font-medium">Connected Services (Pretext RichInline)</p>
+          <RichLabelChips icons={serviceIcons} containerWidth={chipWidth} />
+        </div>
       </div>
 
       {["nw", "ne", "sw", "se"].map((corner) => (

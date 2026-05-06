@@ -1,12 +1,12 @@
+import { useState } from "react";
 import { useCanvasControls } from "../../hooks/useCanvasControls";
-import { useCanvasState, useCanvasDispatch } from "../../context/CanvasContext";
+import { useCanvasState } from "../../context/CanvasContext";
 import { Card } from "../cards/Card";
-import type { CardData } from "../../types";
-import { generateId } from "../../utils/id";
+import { TextReflowCard } from "../text-reflow/TextReflowCard";
 
 export function DrawboardCanvas() {
-  const { cards, viewport } = useCanvasState();
-  const dispatch = useCanvasDispatch();
+  const { cards } = useCanvasState();
+  const [showReflow, setShowReflow] = useState(true);
   const { canvasTransform, handlers } = useCanvasControls();
 
   return (
@@ -40,7 +40,11 @@ export function DrawboardCanvas() {
           <Card key={card.id} card={card} />
         ))}
 
-        {cards.length === 0 && (
+        {showReflow && (
+          <TextReflowCard onUnmount={() => setShowReflow(false)} />
+        )}
+
+        {cards.length === 0 && !showReflow && (
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center select-none">
             <p className="text-text-muted text-sm">Right-click to add a card</p>
           </div>
