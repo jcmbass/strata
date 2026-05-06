@@ -3,6 +3,7 @@ import { useCanvasControls } from "../../hooks/useCanvasControls";
 import { useCanvasState } from "../../context/CanvasContext";
 import { Card } from "../cards/Card";
 import { TextReflowCard } from "../text-reflow/TextReflowCard";
+import { ConnectorLines } from "../connectors/ConnectorLines";
 
 export function DrawboardCanvas() {
   const { cards } = useCanvasState();
@@ -36,6 +37,8 @@ export function DrawboardCanvas() {
         className="absolute top-0 left-0 w-0 h-0"
         style={{ transform: canvasTransform, transformOrigin: "0 0" }}
       >
+        <ConnectorLines />
+
         {cards.map((card) => (
           <Card key={card.id} card={card} />
         ))}

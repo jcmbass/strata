@@ -9,8 +9,6 @@ interface CardProps {
   card: CardData;
 }
 
-const CHIP_AREA_HEIGHT = 56;
-
 export const Card = memo(function Card({ card }: CardProps) {
   const dispatch = useCanvasDispatch();
   const { viewport } = useCanvasState();

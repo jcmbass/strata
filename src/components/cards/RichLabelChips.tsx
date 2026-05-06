@@ -15,8 +15,8 @@ interface ChipFragment {
 }
 
 export function RichLabelChips({ icons, containerWidth }: RichLabelChipsProps) {
-  const { lines, allIcons } = useMemo(() => {
-    if (icons.length === 0 || containerWidth <= 0) return { lines: [], allIcons: icons };
+  const lines = useMemo(() => {
+    if (icons.length === 0 || containerWidth <= 0) return [] as ChipFragment[][];
 
     const items = icons.map((icon) => ({
       text: icon.label,
@@ -30,17 +30,20 @@ export function RichLabelChips({ icons, containerWidth }: RichLabelChipsProps) {
 
     walkRichInlineLineRanges(prepared, containerWidth, (range) => {
       const line = materializeRichInlineLineRange(prepared, range);
-      result.push(
-        line.map((f) => ({
+      const fragments: ChipFragment[] = [];
+      for (let i = 0; i < line.length; i++) {
+        const f = line[i];
+        fragments.push({
           text: f.text,
           itemIndex: f.itemIndex,
-          font: f.font,
+          font: f.font as string,
           color: icons[f.itemIndex]?.color ?? "#a1a1aa",
-        }))
-      );
+        });
+      }
+      result.push(fragments);
     });
 
-    return { lines: result, allIcons: icons };
+    return result;
   }, [icons, containerWidth]);
 
   if (lines.length === 0) return null;

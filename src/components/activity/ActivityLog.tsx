@@ -1,6 +1,5 @@
 import { useState, useCallback, useRef } from "react";
 import { useBubbleLayout } from "../../pretext";
-import { debounce } from "../../utils/debounce";
 
 interface LogEntry {
   id: string;
