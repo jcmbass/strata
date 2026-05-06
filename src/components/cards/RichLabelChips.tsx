@@ -31,12 +31,13 @@ export function RichLabelChips({ icons, containerWidth }: RichLabelChipsProps) {
     walkRichInlineLineRanges(prepared, containerWidth, (range) => {
       const line = materializeRichInlineLineRange(prepared, range);
       const fragments: ChipFragment[] = [];
-      for (let i = 0; i < line.length; i++) {
-        const f = line[i];
+      const lineFragments = (line as unknown as Array<{ text: string; itemIndex: number; font: unknown }>);
+      for (let i = 0; i < lineFragments.length; i++) {
+        const f = lineFragments[i];
         fragments.push({
           text: f.text,
           itemIndex: f.itemIndex,
-          font: f.font as string,
+          font: String(f.font),
           color: icons[f.itemIndex]?.color ?? "#a1a1aa",
         });
       }
