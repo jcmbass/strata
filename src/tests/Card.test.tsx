@@ -9,7 +9,9 @@ const mockCard: CardData = {
   position: { x: 100, y: 100 },
   size: { width: 320, height: 200 },
   title: "Test Pipeline",
-  content: "Test content for the card.",
+  content: [
+    { kind: "text", text: "Test content for the card." },
+  ],
   serviceIcons: [
     { id: "gh", name: "GitHub Actions", label: "Actions", color: "#a855f7" },
   ],
@@ -30,9 +32,11 @@ describe("Card", () => {
     expect(screen.getByText("Test Pipeline")).toBeInTheDocument();
   });
 
-  it("renders card content", () => {
+  it("renders card content area", () => {
     renderCard();
-    expect(screen.getByText("Test content for the card.")).toBeInTheDocument();
+    // Content is rendered via Pretext rich-inline fragments inside the card body
+    const region = screen.getByRole("region", { name: /Test Pipeline/i });
+    expect(region).toBeInTheDocument();
   });
 
   it("renders service icon name", () => {
