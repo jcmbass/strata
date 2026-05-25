@@ -8,12 +8,18 @@ export interface Size {
   height: number;
 }
 
+export type RichInlineSpec =
+  | { kind: "text"; text: string }
+  | { kind: "code"; text: string }
+  | { kind: "link"; text: string }
+  | { kind: "chip"; text: string; color: string };
+
 export interface CardData {
   id: string;
   position: Position;
   size: Size;
   title: string;
-  content: string;
+  content: RichInlineSpec[];
   serviceIcons: ServiceIcon[];
   connectedTo: string[];
 }
@@ -43,6 +49,7 @@ export interface CanvasState {
   connections: Connection[];
   viewport: CanvasViewport;
   selectedCardId: string | null;
+  connectingFromId: string | null;
   toolbarPosition: Position | null;
   toolbarVisible: boolean;
 }

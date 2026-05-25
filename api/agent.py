@@ -1,0 +1,229 @@
+"""
+Strata agent proxy — FastAPI ASGI app.
+Handles multi-turn Grok agent loop and streams SSE events to the frontend.
+Vercel Python runtime serves this at /api/agent/*.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import time
+from typing import AsyncGenerator
+
+import httpx
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+
+from .rate_limit import RateLimiter
+from .schemas import ChatRequest, SerializedCanvasState
+from .tools import TOOLS, execute_tool
+
+load_dotenv(".env.local")
+
+XAI_BASE = "https://api.x.ai/v1"
+XAI_MODEL = os.getenv("XAI_MODEL", "grok-3-mini")
+MAX_ITERATIONS = 5
+
+app = FastAPI(title="Strata Agent API")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://localhost:4173",
+        "https://*.vercel.app",
+    ],
+    allow_methods=["POST", "GET", "OPTIONS"],
+    allow_headers=["Content-Type"],
+)
+
+_limiter = RateLimiter(limit=10, window_seconds=60)
+
+
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload)}\n\n"
+
+
+def _build_system_prompt(canvas_state: SerializedCanvasState) -> str:
+    ts = int(time.time())
+    card_count = len(canvas_state.cards)
+    state_summary = (
+        f"Canvas is empty."
+        if card_count == 0
+        else f"Canvas has {card_count} existing card(s): "
+        + ", ".join(f'"{c.title}" (id={c.id})' for c in canvas_state.cards)
+    )
+    return f"""You are a pipeline architect assistant embedded in Strata, a dev-pipeline canvas tool.
+
+WORKFLOW (follow exactly):
+1. Call get_state() to see the current canvas
+2. Plan the pipeline stages and their connections
+3. Call apply_canvas_ops() ONCE with ALL create_card + connect_cards ops in a single batch
+
+OP REFERENCE:
+  create_card  : {{ "op": "create_card",  "id": "s{ts}-1", "title": "...", "x": 80,  "y": 200, "width": 200, "height": 120 }}
+  delete_card  : {{ "op": "delete_card",  "id": "existing-id" }}
+  connect_cards: {{ "op": "connect_cards","from_id": "s{ts}-1", "to_id": "s{ts}-2" }}
+  move_card    : {{ "op": "move_card",    "id": "s{ts}-1", "x": 340, "y": 200 }}
+  set_label    : {{ "op": "set_label",    "id": "s{ts}-1", "title": "New Name" }}
+
+LAYOUT RULES:
+  - Pipeline flows LEFT → RIGHT
+  - Card size: 200×120px; gap between cards: 60px → next_x = current_x + 260
+  - Single row: y=200, start x=80
+  - Two parallel rows: y=100 and y=340
+  - Always connect cards in flow order with connect_cards
+
+ID FORMAT: Use "s{ts}-{{n}}" (already stamped with current Unix time {ts})
+
+CURRENT CANVAS STATE: {state_summary}
+"""
+
+
+async def _agent_stream(body: ChatRequest) -> AsyncGenerator[str, None]:
+    api_key = os.environ.get("XAI_API_KEY")
+    if not api_key:
+        yield _sse({"type": "error", "code": "config", "message": "XAI_API_KEY not configured"})
+        return
+
+    canvas_state = body.canvas_state
+    full_messages: list[dict] = [
+        {"role": "system", "content": _build_system_prompt(canvas_state)},
+        *[{"role": m.role, "content": m.content} for m in body.messages],
+    ]
+    ts = int(time.time())
+
+    for iteration in range(1, MAX_ITERATIONS + 1):
+        tool_calls_buffer: dict[int, dict] = {}
+        content_buffer = ""
+
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(30.0)) as client:
+                async with client.stream(
+                    "POST",
+                    f"{XAI_BASE}/chat/completions",
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": XAI_MODEL,
+                        "messages": full_messages,
+                        "tools": TOOLS,
+                        "tool_choice": "auto",
+                        "stream": True,
+                        "temperature": 0,
+                    },
+                ) as response:
+                    if response.status_code == 401:
+                        yield _sse({"type": "error", "code": "auth", "message": "Invalid API key"})
+                        return
+                    if response.status_code == 429:
+                        yield _sse({"type": "error", "code": "rate_limit", "message": "xAI rate limit hit — wait a moment and try again"})
+                        return
+                    if response.status_code != 200:
+                        yield _sse({"type": "error", "code": "api_error", "message": f"xAI returned HTTP {response.status_code}"})
+                        return
+
+                    async for line in response.aiter_lines():
+                        if not line or not line.startswith("data: "):
+                            continue
+                        raw = line[6:]
+                        if raw == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
+
+                        choice = chunk.get("choices", [{}])[0]
+                        delta = choice.get("delta", {})
+
+                        content = delta.get("content") or ""
+                        if content:
+                            content_buffer += content
+                            yield _sse({"type": "token", "delta": content})
+
+                        for tc in delta.get("tool_calls", []):
+                            idx: int = tc.get("index", 0)
+                            if idx not in tool_calls_buffer:
+                                tool_calls_buffer[idx] = {
+                                    "id": tc.get("id", f"call_{ts}_{idx}"),
+                                    "name": "",
+                                    "args_buffer": "",
+                                }
+                            if tc.get("id"):
+                                tool_calls_buffer[idx]["id"] = tc["id"]
+                            fn = tc.get("function", {})
+                            if fn.get("name"):
+                                tool_calls_buffer[idx]["name"] = fn["name"]
+                            if fn.get("arguments"):
+                                tool_calls_buffer[idx]["args_buffer"] += fn["arguments"]
+
+        except httpx.TimeoutException:
+            yield _sse({"type": "error", "code": "timeout", "message": "Agent did not respond in 30s — try again"})
+            return
+        except httpx.RequestError:
+            yield _sse({"type": "error", "code": "network", "message": "Network error connecting to xAI"})
+            return
+
+        if not tool_calls_buffer:
+            break
+
+        sorted_calls = [tool_calls_buffer[i] for i in sorted(tool_calls_buffer)]
+
+        full_messages.append({
+            "role": "assistant",
+            "content": content_buffer or None,
+            "tool_calls": [
+                {
+                    "id": tc["id"],
+                    "type": "function",
+                    "function": {"name": tc["name"], "arguments": tc["args_buffer"]},
+                }
+                for tc in sorted_calls
+            ],
+        })
+
+        for tc in sorted_calls:
+            try:
+                args = json.loads(tc["args_buffer"]) if tc["args_buffer"] else {}
+            except json.JSONDecodeError:
+                args = {}
+
+            yield _sse({"type": "tool_call", "call_id": tc["id"], "name": tc["name"], "args": args})
+
+            result = execute_tool(tc["name"], args, canvas_state)
+            yield _sse({"type": "tool_result", "call_id": tc["id"], "success": result.get("success", False), "summary": result.get("summary", "")})
+
+            full_messages.append({
+                "role": "tool",
+                "tool_call_id": tc["id"],
+                "content": json.dumps(result),
+            })
+
+    yield _sse({"type": "done", "iterations": iteration})
+
+
+@app.post("/api/agent/chat")
+async def chat(request: Request, body: ChatRequest):
+    client_ip = (
+        request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        or (request.client.host if request.client else "unknown")
+    )
+    if not _limiter.allow(client_ip):
+        raise HTTPException(status_code=429, detail="Too many requests — please wait a moment")
+
+    return StreamingResponse(
+        _agent_stream(body),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/api/agent/health")
+async def health():
+    return {"status": "ok", "model": XAI_MODEL}
