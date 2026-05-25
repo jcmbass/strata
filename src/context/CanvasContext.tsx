@@ -7,18 +7,23 @@ type CanvasAction =
   | { type: "ADD_CARD"; card: CardData }
   | { type: "MOVE_CARD"; id: string; position: Position }
   | { type: "RESIZE_CARD"; id: string; size: { width: number; height: number } }
+  | { type: "UPDATE_CARD_TITLE"; id: string; title: string }
   | { type: "DELETE_CARD"; id: string }
   | { type: "ADD_CONNECTION"; connection: Connection }
   | { type: "REMOVE_CONNECTION"; id: string }
   | { type: "SELECT_CARD"; id: string | null }
+  | { type: "START_CONNECTING"; fromId: string }
+  | { type: "CANCEL_CONNECTING" }
   | { type: "SHOW_TOOLBAR"; position: Position }
-  | { type: "HIDE_TOOLBAR" };
+  | { type: "HIDE_TOOLBAR" }
+  | { type: "RESET_CANVAS"; state: CanvasState };
 
 const initialState: CanvasState = {
   cards: [],
   connections: [],
   viewport: { offset: { x: 0, y: 0 }, scale: 1 },
   selectedCardId: null,
+  connectingFromId: null,
   toolbarPosition: null,
   toolbarVisible: false,
 };
@@ -45,6 +50,13 @@ function canvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
           c.id === action.id ? { ...c, size: action.size } : c
         ),
       };
+    case "UPDATE_CARD_TITLE":
+      return {
+        ...state,
+        cards: state.cards.map((c) =>
+          c.id === action.id ? { ...c, title: action.title } : c
+        ),
+      };
     case "DELETE_CARD":
       return {
         ...state,
@@ -54,9 +66,20 @@ function canvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
         ),
         selectedCardId:
           state.selectedCardId === action.id ? null : state.selectedCardId,
+        connectingFromId:
+          state.connectingFromId === action.id ? null : state.connectingFromId,
       };
-    case "ADD_CONNECTION":
+    case "ADD_CONNECTION": {
+      const dup = state.connections.some(
+        (c) =>
+          (c.fromCardId === action.connection.fromCardId &&
+            c.toCardId === action.connection.toCardId) ||
+          (c.fromCardId === action.connection.toCardId &&
+            c.toCardId === action.connection.fromCardId)
+      );
+      if (dup) return state;
       return { ...state, connections: [...state.connections, action.connection] };
+    }
     case "REMOVE_CONNECTION":
       return {
         ...state,
@@ -64,6 +87,10 @@ function canvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
       };
     case "SELECT_CARD":
       return { ...state, selectedCardId: action.id };
+    case "START_CONNECTING":
+      return { ...state, connectingFromId: action.fromId, toolbarVisible: false };
+    case "CANCEL_CONNECTING":
+      return { ...state, connectingFromId: null };
     case "SHOW_TOOLBAR":
       return {
         ...state,
@@ -72,6 +99,8 @@ function canvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
       };
     case "HIDE_TOOLBAR":
       return { ...state, toolbarVisible: false };
+    case "RESET_CANVAS":
+      return action.state;
     default:
       return state;
   }

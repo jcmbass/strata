@@ -1,7 +1,7 @@
 import { useEffect, useCallback } from "react";
 import { useCanvasState, useCanvasDispatch } from "../../context/CanvasContext";
 import { generateId } from "../../utils/id";
-import type { ToolbarAction, CardData, ServiceIcon } from "../../types";
+import type { ToolbarAction, CardData, ServiceIcon, RichInlineSpec } from "../../types";
 
 const ACTIONS: { action: ToolbarAction; label: string; shortcut: string }[] = [
   { action: "add-card", label: "Add Card", shortcut: "A" },
@@ -18,6 +18,33 @@ const SAMPLE_ICONS: ServiceIcon[] = [
   { id: "slack", name: "Slack", label: "Slack", color: "#ef4444" },
 ];
 
+const SAMPLE_CONTENTS: RichInlineSpec[][] = [
+  [
+    { kind: "text", text: "Triggers a deployment workflow across " },
+    { kind: "code", text: "staging" },
+    { kind: "text", text: " and " },
+    { kind: "code", text: "production" },
+    { kind: "text", text: " environments. Uses rolling updates with health checks." },
+  ],
+  [
+    { kind: "text", text: "Runs local or cloud-based inference using " },
+    { kind: "code", text: "GPT-4o" },
+    { kind: "text", text: " or " },
+    { kind: "code", text: "Llama 4" },
+    { kind: "text", text: ". Results streamed via Server-Sent Events." },
+  ],
+  [
+    { kind: "text", text: "Syncs file metadata between " },
+    { kind: "link", text: "Google Drive" },
+    { kind: "text", text: " and local workspace. Detects conflicts and surfaces merge options." },
+  ],
+  [
+    { kind: "text", text: "Executes test suite, type-checks, and publishes artifacts to the container registry on every push to " },
+    { kind: "code", text: "main" },
+    { kind: "text", text: "." },
+  ],
+];
+
 function createCard(x: number, y: number): CardData {
   const icons = SAMPLE_ICONS.slice(0, 2 + Math.floor(Math.random() * 3));
   return {
@@ -30,12 +57,7 @@ function createCard(x: number, y: number): CardData {
       "Data Sync",
       "CI/CD Runner",
     ][Math.floor(Math.random() * 4)],
-    content: [
-      "Triggers a deployment workflow across staging and production environments. Uses rolling updates with health checks.",
-      "Runs local or cloud-based inference using GPT-4o or Llama 4. Results streamed via Server-Sent Events.",
-      "Syncs file metadata between Google Drive and local workspace. Detects conflicts and surfaces merge options.",
-      "Executes test suite, type-checks, and publishes artifacts to the container registry on every push to main.",
-    ][Math.floor(Math.random() * 4)],
+    content: SAMPLE_CONTENTS[Math.floor(Math.random() * SAMPLE_CONTENTS.length)],
     serviceIcons: icons,
     connectedTo: [],
   };
@@ -70,6 +92,14 @@ export function FloatingToolbar() {
         type: "ADD_CARD",
         card: createCard(canvasX - 60, canvasY),
       });
+    } else if (action === "connect") {
+      if (selectedCardId) {
+        dispatch({ type: "START_CONNECTING", fromId: selectedCardId });
+      }
+    } else if (action === "delete") {
+      if (selectedCardId) {
+        dispatch({ type: "DELETE_CARD", id: selectedCardId });
+      }
     }
     hide();
   };
@@ -84,7 +114,9 @@ export function FloatingToolbar() {
         aria-label="Canvas actions"
       >
         {ACTIONS.map(({ action, label, shortcut }) => {
-          const disabled = action === "delete" && !selectedCardId;
+          const disabled =
+            (action === "delete" && !selectedCardId) ||
+            (action === "connect" && !selectedCardId);
           return (
             <button
               key={action}

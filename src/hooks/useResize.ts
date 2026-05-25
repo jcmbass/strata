@@ -68,8 +68,8 @@ export function useResize(
         y = s.startPos.y + dy;
       }
 
-      width = Math.max(200, width);
-      height = Math.max(120, height);
+      width = Math.max(280, width);
+      height = Math.max(160, height);
 
       onResize({ width, height }, { x, y });
     },

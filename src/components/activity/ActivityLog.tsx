@@ -1,26 +1,92 @@
 import { useState, useCallback, useRef } from "react";
-import { useBubbleLayout } from "../../pretext";
+import type { RichInlineSpec } from "../../types";
+import { useRichText } from "../../pretext";
 
 interface LogEntry {
   id: string;
-  text: string;
+  content: RichInlineSpec[];
   timestamp: string;
 }
 
 const SAMPLE_LOGS: LogEntry[] = [
-  { id: "1", text: "Build #142 started — triggered by push to main (a3f2c1b)", timestamp: "12:03:01" },
-  { id: "2", text: "Installing dependencies... 243 packages in 4.2s", timestamp: "12:03:05" },
-  { id: "3", text: "Running type-check... 0 errors found", timestamp: "12:03:12" },
-  { id: "4", text: "Running test suite... 847 tests passed, 0 failed", timestamp: "12:03:28" },
-  { id: "5", text: "Building production bundle... 1.2MB gzipped", timestamp: "12:03:47" },
-  { id: "6", text: "Deploying to production (us-east-1)...", timestamp: "12:03:55" },
-  { id: "7", text: "Deploy complete. Health check: 200 OK (142ms)", timestamp: "12:04:02" },
-  { id: "8", text: "GPT-4o summary: \"All checks passed. No anomalies detected in telemetry. Ready for traffic.\"", timestamp: "12:04:03" },
+  {
+    id: "1",
+    content: [
+      { kind: "code", text: "Build #142" },
+      { kind: "text", text: " started — triggered by push to main " },
+      { kind: "code", text: "(a3f2c1b)" },
+    ],
+    timestamp: "12:03:01",
+  },
+  {
+    id: "2",
+    content: [
+      { kind: "text", text: "Installing dependencies... " },
+      { kind: "chip", text: "243 packages", color: "#a855f7" },
+      { kind: "text", text: " in 4.2s" },
+    ],
+    timestamp: "12:03:05",
+  },
+  {
+    id: "3",
+    content: [
+      { kind: "text", text: "Running type-check... " },
+      { kind: "chip", text: "0 errors", color: "#22c55e" },
+      { kind: "text", text: " found" },
+    ],
+    timestamp: "12:03:12",
+  },
+  {
+    id: "4",
+    content: [
+      { kind: "text", text: "Running test suite... " },
+      { kind: "chip", text: "847 passed", color: "#22c55e" },
+      { kind: "text", text: ", " },
+      { kind: "chip", text: "0 failed", color: "#ef4444" },
+    ],
+    timestamp: "12:03:28",
+  },
+  {
+    id: "5",
+    content: [
+      { kind: "text", text: "Building production bundle... " },
+      { kind: "chip", text: "1.2MB gzipped", color: "#3b82f6" },
+    ],
+    timestamp: "12:03:47",
+  },
+  {
+    id: "6",
+    content: [
+      { kind: "text", text: "Deploying to production " },
+      { kind: "code", text: "us-east-1" },
+      { kind: "text", text: "..." },
+    ],
+    timestamp: "12:03:55",
+  },
+  {
+    id: "7",
+    content: [
+      { kind: "text", text: "Deploy complete. Health check: " },
+      { kind: "chip", text: "200 OK", color: "#22c55e" },
+      { kind: "text", text: " (142ms)" },
+    ],
+    timestamp: "12:04:02",
+  },
+  {
+    id: "8",
+    content: [
+      { kind: "code", text: "GPT-4o" },
+      { kind: "text", text: " summary: \"All checks passed. No anomalies detected in telemetry. Ready for traffic.\"" },
+    ],
+    timestamp: "12:04:03",
+  },
 ];
 
 const DEFAULT_WIDTH = 300;
 const MIN_WIDTH = 220;
 const MAX_WIDTH = 520;
+const LINE_HEIGHT = 18;
+const BUBBLE_PADDING = 24; // px-3 py-2 = 12+12 vertical roughly
 
 export function ActivityLog() {
   const [panelWidth, setPanelWidth] = useState(DEFAULT_WIDTH);
@@ -78,7 +144,7 @@ export function ActivityLog() {
         {SAMPLE_LOGS.map((entry) => (
           <LogBubble
             key={entry.id}
-            text={entry.text}
+            content={entry.content}
             timestamp={entry.timestamp}
             containerWidth={panelWidth - 48}
           />
@@ -87,7 +153,7 @@ export function ActivityLog() {
 
       <div className="border-t border-card-border px-3 py-2">
         <p className="text-xs text-text-muted">
-          Heights calculated via Pretext — no DOM reflow
+          Layout via Pretext rich-inline — zero DOM reflow
         </p>
       </div>
     </div>
@@ -95,33 +161,56 @@ export function ActivityLog() {
 }
 
 function LogBubble({
-  text,
+  content,
   timestamp,
   containerWidth,
 }: {
-  text: string;
+  content: RichInlineSpec[];
   timestamp: string;
   containerWidth: number;
 }) {
-  const { height } = useBubbleLayout(
-    text,
-    "12px var(--font-mono)",
+  const { lines, totalHeight } = useRichText(
+    content,
     containerWidth,
-    18
+    LINE_HEIGHT
   );
 
   return (
     <div
       className="rounded-lg border border-card-border bg-card-bg/60 px-3 py-2"
-      style={{ height: height + 32 }}
+      style={{ minHeight: totalHeight + BUBBLE_PADDING }}
     >
       <p className="text-xs text-text-muted mb-1 font-mono">{timestamp}</p>
-      <p
-        className="text-xs text-text-secondary font-mono leading-[18px]"
-        style={{ width: containerWidth }}
+      <div
+        className="text-xs font-mono text-text-secondary"
+        style={{ lineHeight: `${LINE_HEIGHT}px` }}
       >
-        {text}
-      </p>
+        {lines.map((line, i) => (
+          <div
+            key={i}
+            className="flex w-full"
+            style={{ overflow: "hidden", whiteSpace: "nowrap" }}
+          >
+            {line.fragments.map((frag, j) => (
+              <span
+                key={j}
+                className={frag.className}
+                style={{
+                  marginLeft: frag.gapBefore > 0 ? `${frag.gapBefore}px` : undefined,
+                  ...(frag.color
+                    ? {
+                        background: frag.color + "18",
+                        color: frag.color,
+                      }
+                    : {}),
+                }}
+              >
+                {frag.text}
+              </span>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

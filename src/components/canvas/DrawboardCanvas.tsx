@@ -1,14 +1,24 @@
 import { useState } from "react";
 import { useCanvasControls } from "../../hooks/useCanvasControls";
-import { useCanvasState } from "../../context/CanvasContext";
+import { useCanvasState, useCanvasDispatch } from "../../context/CanvasContext";
 import { Card } from "../cards/Card";
 import { TextReflowCard } from "../text-reflow/TextReflowCard";
 import { ConnectorLines } from "../connectors/ConnectorLines";
 
 export function DrawboardCanvas() {
-  const { cards } = useCanvasState();
+  const { cards, connectingFromId } = useCanvasState();
+  const dispatch = useCanvasDispatch();
   const [showReflow, setShowReflow] = useState(true);
   const { canvasTransform, handlers } = useCanvasControls();
+
+  const handleCanvasClick = (e: React.MouseEvent) => {
+    if (e.target !== e.currentTarget) return; // Ignore clicks on cards / children
+    if (connectingFromId) {
+      dispatch({ type: "CANCEL_CONNECTING" });
+    } else {
+      dispatch({ type: "SELECT_CARD", id: null });
+    }
+  };
 
   return (
     <div
@@ -16,6 +26,7 @@ export function DrawboardCanvas() {
       tabIndex={-1}
       role="application"
       aria-label="Strata workflow canvas. Middle-click or press Space+drag to pan. Scroll to zoom. Right-click for toolbar."
+      onClick={handleCanvasClick}
       {...handlers}
     >
       <svg className="absolute inset-0 pointer-events-none" aria-hidden="true">

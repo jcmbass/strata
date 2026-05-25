@@ -44,3 +44,38 @@ body {
   height: 100vh;
   width: 100vw;
 }
+
+/* Pretext rich-inline fragment styles */
+.frag {
+  display: inline;
+  white-space: pre;
+}
+
+.frag--body {
+  color: var(--color-text-secondary);
+}
+
+.frag--code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: rgba(99, 102, 241, 0.12);
+  color: var(--color-accent);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+
+.frag--link {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.frag--chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 0.92em;
+  font-weight: 600;
+  line-height: 1.4;
+}

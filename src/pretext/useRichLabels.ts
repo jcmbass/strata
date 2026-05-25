@@ -1,5 +1,9 @@
 import { useMemo } from "react";
-import { prepareRichInline, walkRichInlineLineRanges } from "@chenglou/pretext/rich-inline";
+import {
+  prepareRichInline,
+  walkRichInlineLineRanges,
+  materializeRichInlineLineRange,
+} from "@chenglou/pretext/rich-inline";
 
 export interface RichLabelItem {
   text: string;
@@ -8,12 +12,14 @@ export interface RichLabelItem {
   extraWidth?: number;
 }
 
+export interface RichLabelFragment {
+  text: string;
+  itemIndex: number;
+  font: string;
+}
+
 export interface RichLabelLine {
-  items: {
-    text: string;
-    itemIndex: number;
-    font: string;
-  }[];
+  fragments: RichLabelFragment[];
 }
 
 export function useRichLabels(
@@ -23,11 +29,20 @@ export function useRichLabels(
   return useMemo(() => {
     if (items.length === 0 || containerWidth <= 0) return [];
     try {
-      const prepared = prepareRichInline(items as Parameters<typeof prepareRichInline>[0]);
+      const prepared = prepareRichInline(
+        items as Parameters<typeof prepareRichInline>[0]
+      );
       const lines: RichLabelLine[] = [];
 
-      walkRichInlineLineRanges(prepared, containerWidth, () => {
-        // We collect line count from walk; materialize for full data later
+      walkRichInlineLineRanges(prepared, containerWidth, (range) => {
+        const line = materializeRichInlineLineRange(prepared, range);
+        lines.push({
+          fragments: line.fragments.map((fragment) => ({
+            text: fragment.text,
+            itemIndex: fragment.itemIndex,
+            font: items[fragment.itemIndex].font,
+          })),
+        });
       });
 
       return lines;

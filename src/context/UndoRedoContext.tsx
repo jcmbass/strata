@@ -5,6 +5,7 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
+import { useCanvasDispatch } from "./CanvasContext";
 
 interface Command {
   execute: () => void;
@@ -59,6 +60,7 @@ function undoRedoReducer(
 
 const UndoRedoCtx = createContext<{
   pushCommand: (cmd: Command) => void;
+  pushCommandSilent: (cmd: Command) => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;
@@ -76,6 +78,12 @@ export function UndoRedoProvider({ children }: { children: ReactNode }) {
     dispatch({ type: "PUSH", command });
   }, []);
 
+  // Pushes onto the undo stack WITHOUT calling execute() first.
+  // Used by the agent harness where ops are already applied to the canvas.
+  const pushCommandSilent = useCallback((command: Command) => {
+    dispatch({ type: "PUSH", command });
+  }, []);
+
   const undo = useCallback(() => dispatch({ type: "UNDO" }), []);
   const redo = useCallback(() => dispatch({ type: "REDO" }), []);
 
@@ -83,6 +91,7 @@ export function UndoRedoProvider({ children }: { children: ReactNode }) {
     <UndoRedoCtx
       value={{
         pushCommand,
+        pushCommandSilent,
         undo,
         redo,
         canUndo: state.undoStack.length > 0,
@@ -105,6 +114,7 @@ export type { Command };
 
 export function KeyboardShortcuts() {
   const { undo, redo } = useUndoRedo();
+  const canvasDispatch = useCanvasDispatch();
 
   return (
     <div
@@ -119,6 +129,9 @@ export function KeyboardShortcuts() {
             } else if (mod && (ke.key === "y" || (ke.key === "z" && ke.shiftKey))) {
               e.preventDefault();
               redo();
+            } else if (ke.key === "Escape") {
+              canvasDispatch({ type: "CANCEL_CONNECTING" });
+              canvasDispatch({ type: "SELECT_CARD", id: null });
             }
           };
           window.addEventListener("keydown", handler);
