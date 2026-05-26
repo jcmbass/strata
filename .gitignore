@@ -28,3 +28,8 @@ __pycache__/
 *.sln
 *.sw?
 .agents/*
+
+# Playwright
+/test-results/
+/playwright-report/
+/playwright/.cache/

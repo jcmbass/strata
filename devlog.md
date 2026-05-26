@@ -524,3 +524,69 @@ El palette necesita disparar exactamente las mismas acciones que los botones exi
 - `npx vitest run` → 43 passed ✅
 - `npx vite build` → 344kb js (109kb gzip), 30kb css (6kb gzip), 448ms ✅
 - Bundle: cmdk agrega ~12kb gzip — aceptable para lo que aporta UX-wise.
+
+---
+
+## 2026-05-26 — Día 6 Bloque C: Playwright E2E happy-path
+
+### Contexto
+Hasta acá teníamos buena cobertura unitaria (43 TS + 25 Python tests) pero ningún test que apretara el botón "user hace click → cards aparecen → pipeline corre verde". Eso es lo que finalmente prueba el producto. Bloque C agrega un E2E single-test que cubre exactamente ese flujo, sin quemar créditos de xAI (mock del stream en el browser layer).
+
+### Nuevos archivos
+
+**`playwright.config.ts`** — un solo project (chromium), `testMatch: /.*\.e2e\.ts/` para que vitest no recoja los specs por error. `webServer` arranca `npm run dev` con `reuseExistingServer: true` para dev local. `baseURL: http://localhost:5173`. Traces/video/screenshots solo en failure para no llenar disco.
+
+**`e2e/mock-agent-stream.ts`** — `mockAgentResponse()` arma el body SSE: 5 stages (`github`, `npm`, `vitest`, `vite`, `kubernetes`) + 4 connections en cadena lineal. Eventos: `get_state → tool_result → apply_canvas_ops → tool_result → done`. El proxy real (`/api/agent/chat` → uvicorn) nunca se llama porque Playwright lo intercepta antes de la red.
+
+**`e2e/agent-flow.e2e.ts`** — único test:
+1. `page.route("**/api/agent/chat", ...)` instala el mock.
+2. `page.goto("/")` y verifica que EmptyState renderea ("Strata Agent" + el hint button).
+3. Click en hint "CI/CD pipeline for Node.js".
+4. `expect(stages).toHaveCount(5)` con timeout 8s. Selector: `[role="region"][aria-label*="pipeline stage"]`.
+5. Verifica el contador "5 stages · 4 links" del PipelineControls overlay.
+6. Click "Run pipeline" y asserta que el button muestra "Running…" — usa `runBtn.filter({ hasText: "Running…" })` para desambiguar contra los `running…` que aparecen en los footers de cards individuales.
+7. `expect(successCards).toHaveCount(5)` con timeout 25s — la última card (kubernetes) tarda ~2.6s y corre en wave 5 después de las anteriores, así que el peor caso ronda los 9-12s.
+8. `expect(failedCards).toHaveCount(0)`.
+
+**`tsconfig.e2e.json`** — nuevo proyecto de TS solo para la carpeta `e2e/`. Misma config base que `tsconfig.app.json` pero con `types: ["node", "@playwright/test"]`. Referenciado desde `tsconfig.json` para que `tsc --noEmit` también valide los tests.
+
+**`.gitignore`** — agregado `/test-results/`, `/playwright-report/`, `/playwright/.cache/`.
+
+### Cambios menores
+
+- **`package.json`**: `"test:e2e": "playwright test"` y `"test:e2e:headed": "playwright test --headed"`. Dep nueva: `@playwright/test@1.60.0`.
+- **`tsconfig.json`**: agrega `tsconfig.e2e.json` a la lista de references.
+
+### Bugs encontrados durante la implementación
+
+1. **Bug del selector "Running…"**: la primera versión usaba `getByRole("button", { name: /Running…/ })`. Falló porque el `aria-label` del botón es siempre "Run pipeline" — solo el texto visible cambia. Fix: switch a text matching, luego desambiguar con `runBtn.filter({ hasText: "..." })` cuando dos elementos tienen el mismo texto.
+2. **Colisión vitest ↔ playwright**: el primer nombre de archivo (`agent-flow.spec.ts`) hizo que vitest tratara de correrlo como unit test, falló porque importa `@playwright/test`. Fix: renombrar a `.e2e.ts` y configurar `testMatch` en playwright.config para matchear ese pattern.
+3. **Decisión de no tocar `vite.config.ts`**: la alternativa cleanest hubiera sido agregar `test.exclude: ["e2e/**"]` ahí, pero ese archivo tiene cambios locales no commiteados (tailscale config), así que opté por la solución por convención de naming (`.e2e.ts`).
+
+### Verificación
+
+```bash
+$ npx playwright test
+Running 1 test using 1 worker
+  ✓  1 [chromium] › e2e/agent-flow.e2e.ts:14:1 › agent creates pipeline and run-all turns every stage green (9.6s)
+  1 passed (10.7s)
+```
+
+- `npx tsc --noEmit` → 0 errores ✅ (incluye ahora `e2e/` via tsconfig.e2e.json)
+- `npx vitest run` → 43 passed ✅ (no recoge `.e2e.ts`)
+- `.venv/bin/pytest tests/ -q` → 25 passed ✅
+- `npx playwright test` → 1 passed en 9.6s ✅
+
+### Decisiones de diseño
+
+- **Mock client-side, no server stub**: `page.route()` intercepta dentro del browser, antes de que la request salga. Esto evita tener que arrancar uvicorn para el test E2E, y permite que el mismo test corra en CI sin secretos. Trade-off: no testeamos la integración real con FastAPI — para eso ya están los Python tests con `TestClient`.
+- **SSE como single chunk vs streaming real**: `route.fulfill({ body: text })` entrega el body completo de una. El parser de SSE del frontend funciona idéntico vs chunks línea-por-línea, así que la cobertura efectiva es la misma. Si en el futuro quisiéramos testear comportamiento de streaming parcial (ej cómo se ve la UI con tokens llegando lentamente), eso requiere `route.continue` con un body chunked custom.
+- **Un solo test happy-path**: como acordamos al planear el Día 6, esta es la base. Variantes (fallback parser, error de red, abort durante run) son fáciles de agregar después siguiendo el mismo patrón.
+- **`testMatch` convention en lugar de tsconfig wizardry**: separar tests E2E por sufijo de archivo (`.e2e.ts` vs `.test.ts`/`.spec.ts`) es la convención más común en projects con vitest+playwright. Cero ambigüedad para el lector futuro, cero configuración compartida en `vite.config.ts`.
+
+### Estado del proyecto tras Día 6 completo
+- **Bloque A** (command palette): ✅
+- **Bloque B** (microinteractions polish): ✅
+- **Bloque C** (Playwright E2E): ✅
+- **Tests totales**: 43 TS unit + 25 Python unit + 1 Playwright E2E = 69 tests, todos verdes.
+- **Bundle**: 344kb JS / 30kb CSS (uncompressed); 109kb / 6kb gzipped.
