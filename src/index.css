@@ -123,6 +123,42 @@ body {
   animation: palette-in 120ms ease-out both;
 }
 
+/*
+ * Floating pill scrollbar — overlays the content instead of reserving gutter,
+ * uses a translucent rounded thumb, transparent track. Used by the chat
+ * textarea so the input doesn't ship the chunky native Linux scrollbar.
+ *
+ * Browser support is split: Firefox uses the standard `scrollbar-*`
+ * properties; WebKit / Chromium need `::-webkit-scrollbar` pseudo-elements.
+ * We set both. When content doesn't overflow no thumb renders.
+ */
+.scrollbar-floating {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+  scrollbar-gutter: auto;
+}
+.scrollbar-floating::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+}
+.scrollbar-floating::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-floating::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-clip: content-box;
+}
+.scrollbar-floating::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.32);
+  background-clip: content-box;
+}
+.scrollbar-floating::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 /* Connector draw-in: line traces from source to target when a connection appears. */
 @keyframes connector-draw {
   from { stroke-dashoffset: var(--connector-len, 200); }

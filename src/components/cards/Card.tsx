@@ -261,7 +261,7 @@ export const Card = memo(function Card({ card }: CardProps) {
       {/* Terminal body — absolutely positioned rows so Pretext owns the layout */}
       <div
         ref={terminalRef}
-        className="font-mono text-[11px] leading-[16px] overflow-y-auto select-text relative"
+        className="scrollbar-floating font-mono text-[11px] leading-[16px] overflow-y-auto select-text relative"
         style={{
           height: terminalHeight,
           padding: TERMINAL_PADDING,
@@ -301,7 +301,10 @@ export const Card = memo(function Card({ card }: CardProps) {
         </div>
 
         {runState === "idle" && visibleLines.length === 0 && (
-          <div className="text-text-muted opacity-60 mt-1 italic absolute" style={{ fontSize: 10, top: TERMINAL_LINE_HEIGHT + 4, left: 0 }}>
+          <div
+            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-text-muted/70 italic select-none pointer-events-none whitespace-nowrap"
+            style={{ fontSize: 11 }}
+          >
             press ▶ to simulate this step
           </div>
         )}

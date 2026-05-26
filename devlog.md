@@ -754,3 +754,73 @@ Y verificar que cada match sigue teniendo sentido. Si un campo del modelo (ej `C
 - `.venv/bin/pytest tests/ -q` → 25 passed ✅
 - `npx playwright test` → 1 passed ✅
 - Empty state hint ahora aparece centrado correctamente en canvas vacío.
+
+---
+
+## 2026-05-26 — Polish: hint del card centrado + scrollbar floating pill
+
+### Cambios
+
+**1. Hint "press ▶ to simulate" centrado en el body del card**
+
+Antes vivía con `top: TERMINAL_LINE_HEIGHT + 4` (= 20px), pegado debajo de la primera línea del cmd. Cuando el cmd wrappeaba a 2+ líneas (cards angostas con cmds largos tipo `docker build -t ...`), la línea wrappeada caía sobre el hint con resultado visualmente roto.
+
+Fix: el hint ahora se posiciona con `absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2` dentro del terminal body. El terminal body tiene `position: relative` y altura explícita (`terminalHeight`), así que el centrado resuelve contra el viewport visible. `pointer-events-none` para no interferir con clicks/drag.
+
+Edge case considerado: si el usuario hace la card ultra-angosta (~80px ancho) y el cmd wrappea a 4 líneas, hint y cmd se solapan. Es aceptable — es una situación que solo aparece en idle (sin logs) y el usuario puede expandir la card.
+
+**2. Scrollbar floating pill en todos los containers scrollables**
+
+Antes: scrollbar nativo del SO (en Linux con GTK, una barra blanca chunky a la izquierda) reservaba gutter incluso cuando no había overflow. Visualmente feo y rompía la estética dark del app.
+
+Nueva utility class en `src/index.css`:
+```css
+.scrollbar-floating {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.scrollbar-floating::-webkit-scrollbar {
+  width: 6px; background: transparent;
+}
+.scrollbar-floating::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background-clip: content-box;
+  border: 1px solid transparent;
+}
+.scrollbar-floating::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+```
+
+- Firefox usa los standards (`scrollbar-width: thin`, `scrollbar-color`).
+- WebKit/Chromium usan `::-webkit-scrollbar` pseudo-elements.
+- Track transparente, thumb pill blanco translucido (18% opacity, sube a 32% en hover).
+- `background-clip: content-box` + `border: 1px solid transparent` da padding alrededor del thumb sin engrosarlo.
+
+Aplicado a 4 containers: textarea del chat, message list del chat, terminal body del card, command palette list.
+
+**3. Toggle dinámico de `overflow-y` en el textarea del chat**
+
+`overflow-y: auto` por sí solo no era suficiente: en Linux el browser reserva gutter incluso cuando no hay overflow, así que aparecía un thumb mínimo aún con input vacío.
+
+Fix en el `useEffect([input])` que ya hacía auto-resize:
+```ts
+const next = Math.min(el.scrollHeight, 120);
+el.style.height = `${next}px`;
+el.style.overflowY = el.scrollHeight > 120 ? "auto" : "hidden";
+```
+
+Y el initial inline style cambia a `overflowY: "hidden"` para que el primer paint también esté limpio. El effect activa "auto" solo cuando el contenido excede los 120px máximos.
+
+### Decisiones
+
+- **`scrollbar-floating` como class utilitaria, no estilo global**: tenta poner los estilos en `*` o `body` para aplicar a todo. Decidí scoped explícitamente porque (a) los selectores `::-webkit-scrollbar` globales son lentos y se aplican a contenedores muy profundos donde no aporta nada, (b) escalar a otros containers debería ser una decisión explícita.
+- **Toggle dinámico en JS vs solo CSS**: CSS no tiene "overflow-y: auto cuando scrollHeight > maxHeight". La única alternativa pura-CSS sería un wrapper div con `max-height` y `overflow: auto`, pero el textarea ya hace auto-resize en JS, así que sumar 1 línea para el toggle es trivial y centraliza la lógica.
+- **`pointer-events-none` en el hint del card**: si no, el hint capturaría el click cuando el usuario quiere hacer drag desde el centro del terminal body. Pequeño detalle pero importante para que la card siga siendo arrastrable desde cualquier parte.
+
+### Verificación
+- `npx tsc --noEmit` → 0 errores ✅
+- `npx vitest run` → 47 passed ✅
+- `npx playwright test` → 1 passed ✅
+- Visual: confirmado por el usuario que ahora (a) el hint queda centrado correctamente cuando cmd wrappea, (b) en cards no aparece scrollbar si no hace falta, (c) en el chat input no aparece scrollbar con input vacío y aparece como pill cuando excede 120px.

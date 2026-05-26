@@ -116,7 +116,7 @@ export function CommandPalette() {
           </kbd>
         </div>
 
-        <Command.List className="max-h-[380px] overflow-y-auto p-1.5">
+        <Command.List className="scrollbar-floating max-h-[380px] overflow-y-auto p-1.5">
           <Command.Empty className="px-3 py-6 text-center text-xs text-text-muted">
             No commands match "{search}".
           </Command.Empty>

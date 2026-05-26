@@ -241,12 +241,16 @@ export function ActivityLog() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [log]);
 
-  // Auto-resize textarea
+  // Auto-resize textarea + toggle overflow so the floating scrollbar only
+  // appears when content actually exceeds the max height. With overflow:auto
+  // always on, browsers (esp. on Linux) reserve a gutter even when empty.
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+    const next = Math.min(el.scrollHeight, 120);
+    el.style.height = `${next}px`;
+    el.style.overflowY = el.scrollHeight > 120 ? "auto" : "hidden";
   }, [input]);
 
   // Group log entries for rendering
@@ -357,7 +361,7 @@ export function ActivityLog() {
       </div>
 
       {/* Message list */}
-      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3 scroll-smooth">
+      <div className="scrollbar-floating flex-1 overflow-y-auto px-3 py-3 space-y-3 scroll-smooth">
         {log.length === 0 ? (
           <EmptyState onHint={handleHint} />
         ) : (
@@ -407,8 +411,8 @@ export function ActivityLog() {
             placeholder={status === "running" ? "Agent is running…" : "Describe a pipeline…"}
             disabled={status === "running"}
             rows={1}
-            className="focus-ring flex-1 resize-none bg-card-bg border border-card-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted transition-colors duration-150 leading-relaxed disabled:opacity-40 disabled:cursor-not-allowed"
-            style={{ maxHeight: 120, overflow: "auto" }}
+            className="scrollbar-floating focus-ring flex-1 resize-none bg-card-bg border border-card-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted transition-colors duration-150 leading-relaxed disabled:opacity-40 disabled:cursor-not-allowed"
+            style={{ maxHeight: 120, overflowY: "hidden" }}
             aria-label="Message input"
           />
           <button
