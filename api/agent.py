@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from typing import AsyncGenerator
 
@@ -21,11 +22,15 @@ from .rate_limit import RateLimiter
 from .schemas import ChatRequest, SerializedCanvasState
 from .tools import TOOLS, execute_tool
 
-load_dotenv(".env.local")
+load_dotenv(".env.local", override=True)
 
 XAI_BASE = "https://api.x.ai/v1"
-XAI_MODEL = os.getenv("XAI_MODEL", "grok-3-mini")
 MAX_ITERATIONS = 5
+
+
+def _xai_model() -> str:
+    """Read model name at request time so .env.local changes take effect without restart."""
+    return os.getenv("XAI_MODEL", "grok-3-mini")
 
 app = FastAPI(title="Strata Agent API")
 
@@ -45,6 +50,45 @@ _limiter = RateLimiter(limit=10, window_seconds=60)
 
 def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload)}\n\n"
+
+
+def _try_parse_ops(text: str) -> dict | None:
+    """
+    Fallback for models that output ops as JSON text instead of making tool calls.
+    Handles: plain JSON object, markdown-fenced ```json blocks (anywhere in text),
+    and {"ops":[...]} embedded inside prose.
+    Returns a valid apply_canvas_ops args dict, or None.
+    """
+    # 1. Markdown code fence anywhere in the text
+    fence = re.search(r"```(?:json)?\s*\n([\s\S]*?)\n\s*```", text)
+    if fence:
+        try:
+            parsed = json.loads(fence.group(1).strip())
+            if isinstance(parsed, dict) and "ops" in parsed and isinstance(parsed["ops"], list):
+                return parsed
+        except json.JSONDecodeError:
+            pass
+
+    # 2. {"ops": or { "ops": embedded anywhere (take from that brace to end)
+    m = re.search(r'\{\s*"ops"\s*:', text)
+    if m:
+        try:
+            parsed = json.loads(text[m.start():])
+            if isinstance(parsed, dict) and "ops" in parsed and isinstance(parsed["ops"], list):
+                return parsed
+        except json.JSONDecodeError:
+            pass
+
+    # 3. Whole text as bare JSON (original behavior, handles no-prose responses)
+    stripped = text.strip()
+    try:
+        parsed = json.loads(stripped)
+        if isinstance(parsed, dict) and "ops" in parsed and isinstance(parsed["ops"], list):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+
+    return None
 
 
 def _build_system_prompt(canvas_state: SerializedCanvasState) -> str:
@@ -79,6 +123,9 @@ LAYOUT RULES:
 
 ID FORMAT: Use "s{ts}-{{n}}" (already stamped with current Unix time {ts})
 
+FALLBACK (only if tool calls are completely unavailable): output ONLY the raw JSON object below — no prose, no YAML, no planning text, no markdown fences. Start with {{ and end with }}.
+{{"ops": [...]}}
+
 CURRENT CANVAS STATE: {state_summary}
 """
 
@@ -110,7 +157,7 @@ async def _agent_stream(body: ChatRequest) -> AsyncGenerator[str, None]:
                         "Content-Type": "application/json",
                     },
                     json={
-                        "model": XAI_MODEL,
+                        "model": _xai_model(),
                         "messages": full_messages,
                         "tools": TOOLS,
                         "tool_choice": "auto",
@@ -119,7 +166,21 @@ async def _agent_stream(body: ChatRequest) -> AsyncGenerator[str, None]:
                     },
                 ) as response:
                     if response.status_code == 401:
-                        yield _sse({"type": "error", "code": "auth", "message": "Invalid API key"})
+                        yield _sse({"type": "error", "code": "auth", "message": "Invalid API key — check XAI_API_KEY"})
+                        return
+                    if response.status_code == 403:
+                        # Read body to surface xAI's actual message (e.g. "no credits")
+                        body_bytes = await response.aread()
+                        try:
+                            detail = json.loads(body_bytes).get("error", "")
+                        except Exception:
+                            detail = ""
+                        msg = (
+                            f"xAI access denied: {detail}"
+                            if detail
+                            else "xAI returned 403 — account may need credits (console.x.ai)"
+                        )
+                        yield _sse({"type": "error", "code": "forbidden", "message": msg})
                         return
                     if response.status_code == 429:
                         yield _sse({"type": "error", "code": "rate_limit", "message": "xAI rate limit hit — wait a moment and try again"})
@@ -171,6 +232,15 @@ async def _agent_stream(body: ChatRequest) -> AsyncGenerator[str, None]:
             return
 
         if not tool_calls_buffer:
+            # Fallback: model output ops as JSON text instead of making a tool call.
+            # This happens with models that don't support OpenAI function-calling format.
+            if content_buffer:
+                synthesized = _try_parse_ops(content_buffer)
+                if synthesized is not None:
+                    synthetic_id = f"synthetic_{ts}_{iteration}"
+                    yield _sse({"type": "tool_call", "call_id": synthetic_id, "name": "apply_canvas_ops", "args": synthesized})
+                    result = execute_tool("apply_canvas_ops", synthesized, canvas_state)
+                    yield _sse({"type": "tool_result", "call_id": synthetic_id, "success": result.get("success", False), "summary": result.get("summary", "")})
             break
 
         sorted_calls = [tool_calls_buffer[i] for i in sorted(tool_calls_buffer)]
@@ -226,4 +296,4 @@ async def chat(request: Request, body: ChatRequest):
 
 @app.get("/api/agent/health")
 async def health():
-    return {"status": "ok", "model": XAI_MODEL}
+    return {"status": "ok", "model": _xai_model()}

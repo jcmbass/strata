@@ -1,215 +1,430 @@
-import { useState, useCallback, useRef } from "react";
-import type { RichInlineSpec } from "../../types";
-import { useRichText } from "../../pretext";
+import { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { useAgent } from "../../agent/useAgent";
+import type { AgentLogEntry, AgentStatus } from "../../agent/useAgent";
 
-interface LogEntry {
-  id: string;
-  content: RichInlineSpec[];
-  timestamp: string;
+// ---------------------------------------------------------------------------
+// Panel resize constants
+// ---------------------------------------------------------------------------
+const DEFAULT_WIDTH = 320;
+const MIN_WIDTH = 260;
+const MAX_WIDTH = 540;
+
+// ---------------------------------------------------------------------------
+// Log entry grouping
+// Pairs tool_call + tool_result by callId into a single "step" render group.
+// ---------------------------------------------------------------------------
+type RenderGroup =
+  | { kind: "message"; entry: AgentLogEntry }
+  | { kind: "step"; call: AgentLogEntry; result?: AgentLogEntry };
+
+function groupEntries(log: AgentLogEntry[]): RenderGroup[] {
+  const resultsByCallId = new Map<string, AgentLogEntry>();
+  for (const e of log) {
+    if (e.type === "tool_result" && e.callId) {
+      resultsByCallId.set(e.callId, e);
+    }
+  }
+
+  const groups: RenderGroup[] = [];
+  const usedResultIds = new Set<string>();
+
+  for (const entry of log) {
+    if (entry.type === "tool_call") {
+      const result = entry.callId ? resultsByCallId.get(entry.callId) : undefined;
+      if (result) usedResultIds.add(result.id);
+      groups.push({ kind: "step", call: entry, result });
+    } else if (entry.type === "tool_result" && usedResultIds.has(entry.id)) {
+      // Already consumed by its paired tool_call — skip
+    } else {
+      groups.push({ kind: "message", entry });
+    }
+  }
+  return groups;
 }
 
-const SAMPLE_LOGS: LogEntry[] = [
-  {
-    id: "1",
-    content: [
-      { kind: "code", text: "Build #142" },
-      { kind: "text", text: " started — triggered by push to main " },
-      { kind: "code", text: "(a3f2c1b)" },
-    ],
-    timestamp: "12:03:01",
-  },
-  {
-    id: "2",
-    content: [
-      { kind: "text", text: "Installing dependencies... " },
-      { kind: "chip", text: "243 packages", color: "#a855f7" },
-      { kind: "text", text: " in 4.2s" },
-    ],
-    timestamp: "12:03:05",
-  },
-  {
-    id: "3",
-    content: [
-      { kind: "text", text: "Running type-check... " },
-      { kind: "chip", text: "0 errors", color: "#22c55e" },
-      { kind: "text", text: " found" },
-    ],
-    timestamp: "12:03:12",
-  },
-  {
-    id: "4",
-    content: [
-      { kind: "text", text: "Running test suite... " },
-      { kind: "chip", text: "847 passed", color: "#22c55e" },
-      { kind: "text", text: ", " },
-      { kind: "chip", text: "0 failed", color: "#ef4444" },
-    ],
-    timestamp: "12:03:28",
-  },
-  {
-    id: "5",
-    content: [
-      { kind: "text", text: "Building production bundle... " },
-      { kind: "chip", text: "1.2MB gzipped", color: "#3b82f6" },
-    ],
-    timestamp: "12:03:47",
-  },
-  {
-    id: "6",
-    content: [
-      { kind: "text", text: "Deploying to production " },
-      { kind: "code", text: "us-east-1" },
-      { kind: "text", text: "..." },
-    ],
-    timestamp: "12:03:55",
-  },
-  {
-    id: "7",
-    content: [
-      { kind: "text", text: "Deploy complete. Health check: " },
-      { kind: "chip", text: "200 OK", color: "#22c55e" },
-      { kind: "text", text: " (142ms)" },
-    ],
-    timestamp: "12:04:02",
-  },
-  {
-    id: "8",
-    content: [
-      { kind: "code", text: "GPT-4o" },
-      { kind: "text", text: " summary: \"All checks passed. No anomalies detected in telemetry. Ready for traffic.\"" },
-    ],
-    timestamp: "12:04:03",
-  },
+// ---------------------------------------------------------------------------
+// Hint prompts shown on empty state
+// ---------------------------------------------------------------------------
+const HINTS = [
+  "CI/CD pipeline for Node.js",
+  "Docker + Kubernetes deploy",
+  "GitHub Actions with tests",
 ];
 
-const DEFAULT_WIDTH = 300;
-const MIN_WIDTH = 220;
-const MAX_WIDTH = 520;
-const LINE_HEIGHT = 18;
-const BUBBLE_PADDING = 24; // px-3 py-2 = 12+12 vertical roughly
+// ---------------------------------------------------------------------------
+// Sub-components
+// ---------------------------------------------------------------------------
 
-export function ActivityLog() {
-  const [panelWidth, setPanelWidth] = useState(DEFAULT_WIDTH);
-  const isResizing = useRef(false);
-  const startX = useRef(0);
-  const startWidth = useRef(DEFAULT_WIDTH);
-
-  const onPointerDown = useCallback((e: React.PointerEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    isResizing.current = true;
-    startX.current = e.clientX;
-    startWidth.current = panelWidth;
-  }, [panelWidth]);
-
-  const onPointerMove = useCallback((e: React.PointerEvent) => {
-    if (!isResizing.current) return;
-    const dx = startX.current - e.clientX;
-    const next = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, startWidth.current + dx));
-    setPanelWidth(next);
-  }, []);
-
-  const onPointerUp = useCallback((e: React.PointerEvent) => {
-    if (isResizing.current) {
-      isResizing.current = false;
-      (e.target as HTMLElement).releasePointerCapture(e.pointerId);
-    }
-  }, []);
-
+function StatusPill({ status }: { status: AgentStatus }) {
+  if (status === "idle" || status === "done") return null;
+  if (status === "running") {
+    return (
+      <span className="flex items-center gap-1.5 text-xs text-accent font-medium">
+        <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+        Running
+      </span>
+    );
+  }
   return (
-    <div
-      className="absolute right-0 top-0 bottom-0 z-30 flex flex-col border-l border-card-border bg-canvas-elevated/90 backdrop-blur-sm"
-      style={{ width: panelWidth }}
-      role="complementary"
-      aria-label="Activity log panel. Drag left edge to resize."
-    >
-      <div
-        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-accent/30 transition-colors"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        aria-label="Resize activity log panel"
-        role="separator"
-        aria-orientation="vertical"
-        tabIndex={-1}
-      />
+    <span className="flex items-center gap-1.5 text-xs text-error font-medium">
+      <span className="w-1.5 h-1.5 rounded-full bg-error" />
+      Error
+    </span>
+  );
+}
 
-      <div className="border-b border-card-border px-4 py-3">
-        <h2 className="text-sm font-semibold text-text-primary">Activity Log</h2>
-        <p className="text-xs text-text-muted mt-0.5">Pipeline output — resize to see Pretext in action</p>
-      </div>
-
-      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-2">
-        {SAMPLE_LOGS.map((entry) => (
-          <LogBubble
-            key={entry.id}
-            content={entry.content}
-            timestamp={entry.timestamp}
-            containerWidth={panelWidth - 48}
-          />
-        ))}
-      </div>
-
-      <div className="border-t border-card-border px-3 py-2">
-        <p className="text-xs text-text-muted">
-          Layout via Pretext rich-inline — zero DOM reflow
+function UserBubble({ content }: { content: string }) {
+  return (
+    <div className="flex justify-end">
+      <div className="max-w-[88%] rounded-2xl rounded-tr-sm bg-accent/15 border border-accent/25 px-3 py-2">
+        <p className="text-sm text-text-primary leading-relaxed whitespace-pre-wrap break-words">
+          {content}
         </p>
       </div>
     </div>
   );
 }
 
-function LogBubble({
+// Detects JSON-ops content that the fallback parser will absorb into a tool_call.
+// We hide it from the chat so the user sees friendly status rows instead of raw JSON.
+function looksLikeJsonOps(text: string): boolean {
+  const t = text.trimStart();
+  return t.startsWith("```") || t.startsWith("{") || /"ops"\s*:/.test(t.slice(0, 200));
+}
+
+function AssistantBubble({
   content,
-  timestamp,
-  containerWidth,
+  isStreaming,
+  absorbed,
 }: {
-  content: RichInlineSpec[];
-  timestamp: string;
-  containerWidth: number;
+  content: string;
+  isStreaming: boolean;
+  /** True when a tool_call has already been synthesized for this content — hide entirely. */
+  absorbed: boolean;
 }) {
-  const { lines, totalHeight } = useRichText(
-    content,
-    containerWidth,
-    LINE_HEIGHT
+  const isJsonOps = content.length > 0 && looksLikeJsonOps(content);
+
+  // Streaming finished AND ops were absorbed into a StepRow → render nothing
+  if (absorbed && !isStreaming) return null;
+
+  return (
+    <div className="flex gap-2 items-start">
+      <div className="mt-1 flex-shrink-0 w-5 h-5 rounded-full bg-accent/15 border border-accent/30 flex items-center justify-center">
+        <span className="text-accent" style={{ fontSize: 10 }}>✦</span>
+      </div>
+      <div className="flex-1 min-w-0 pt-0.5">
+        {isJsonOps ? (
+          <p className="text-sm text-text-muted italic leading-relaxed flex items-center gap-1.5">
+            Designing pipeline
+            <span className="flex gap-0.5">
+              <span className="w-1 h-1 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: "0ms" }} />
+              <span className="w-1 h-1 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: "120ms" }} />
+              <span className="w-1 h-1 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: "240ms" }} />
+            </span>
+          </p>
+        ) : content ? (
+          <p className="text-sm text-text-secondary leading-relaxed whitespace-pre-wrap break-words">
+            {content}
+            {isStreaming && <span className="cursor-blink" />}
+          </p>
+        ) : (
+          <span className="text-sm text-text-muted">
+            {isStreaming ? (
+              <span className="flex gap-0.5 items-center">
+                <span className="w-1 h-1 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: "0ms" }} />
+                <span className="w-1 h-1 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: "120ms" }} />
+                <span className="w-1 h-1 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: "240ms" }} />
+              </span>
+            ) : null}
+          </span>
+        )}
+      </div>
+    </div>
   );
+}
+
+function StepRow({ call, result }: { call: AgentLogEntry; result?: AgentLogEntry }) {
+  const isGetState = call.toolName === "get_state";
+  const isPending = !result;
+
+  return (
+    <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-card-bg/40 border border-card-border/40 text-xs font-mono">
+      <span className={`flex-shrink-0 text-[11px] ${isGetState ? "text-text-muted" : "text-accent/70"}`}>
+        {isGetState ? "⊙" : "⚡"}
+      </span>
+      <span className="text-text-muted flex-1 truncate">{call.content}</span>
+      {isPending ? (
+        <span className="flex gap-0.5 flex-shrink-0">
+          {[0, 120, 240].map((d) => (
+            <span
+              key={d}
+              className="w-0.5 h-0.5 rounded-full bg-text-muted animate-bounce"
+              style={{ animationDelay: `${d}ms` }}
+            />
+          ))}
+        </span>
+      ) : (
+        <span className={result!.success ? "text-success flex-shrink-0" : "text-error flex-shrink-0"}>
+          {result!.success ? "✓" : "✗"}
+        </span>
+      )}
+      {result && result.content && (
+        <span className="text-text-muted flex-shrink-0 truncate max-w-[80px]" title={result.content}>
+          {result.content}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function ErrorBubble({ content }: { content: string }) {
+  return (
+    <div className="rounded-lg border border-error/35 bg-error/8 px-3 py-2">
+      <p className="text-xs text-error leading-relaxed">{content}</p>
+    </div>
+  );
+}
+
+function EmptyState({ onHint }: { onHint: (hint: string) => void }) {
+  return (
+    <div className="flex-1 flex flex-col items-center justify-center gap-4 px-5 text-center">
+      <div className="w-12 h-12 rounded-2xl bg-accent/10 border border-accent/20 flex items-center justify-center">
+        <span className="text-accent text-xl">✦</span>
+      </div>
+      <div className="space-y-1">
+        <p className="text-sm font-semibold text-text-primary">Strata Agent</p>
+        <p className="text-xs text-text-muted leading-relaxed">
+          Describe a pipeline and watch it build on the canvas
+        </p>
+      </div>
+      <div className="flex flex-col gap-1.5 w-full">
+        {HINTS.map((hint) => (
+          <button
+            key={hint}
+            onClick={() => onHint(hint)}
+            className="text-left text-xs text-text-muted hover:text-text-secondary border border-card-border hover:border-accent/30 hover:bg-accent/5 rounded-xl px-3 py-2 transition-colors"
+          >
+            {hint}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Main component
+// ---------------------------------------------------------------------------
+
+export function ActivityLog() {
+  const [panelWidth, setPanelWidth] = useState(DEFAULT_WIDTH);
+  const [input, setInput] = useState("");
+
+  const isResizing = useRef(false);
+  const startX = useRef(0);
+  const startWidth = useRef(DEFAULT_WIDTH);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  const { status, log, submit, abort } = useAgent();
+
+  // Auto-scroll to bottom when log updates
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [log]);
+
+  // Auto-resize textarea
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [input]);
+
+  // Group log entries for rendering
+  const groups = useMemo(() => groupEntries(log), [log]);
+
+  // Is the last assistant entry still being streamed?
+  const lastAssistantId = useMemo(() => {
+    for (let i = log.length - 1; i >= 0; i--) {
+      if (log[i].type === "assistant") return log[i].id;
+    }
+    return null;
+  }, [log]);
+
+  // Panel resize handlers
+  const onResizeDown = useCallback(
+    (e: React.PointerEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+      isResizing.current = true;
+      startX.current = e.clientX;
+      startWidth.current = panelWidth;
+    },
+    [panelWidth]
+  );
+
+  const onResizeMove = useCallback((e: React.PointerEvent) => {
+    if (!isResizing.current) return;
+    const next = Math.min(
+      MAX_WIDTH,
+      Math.max(MIN_WIDTH, startWidth.current + (startX.current - e.clientX))
+    );
+    setPanelWidth(next);
+  }, []);
+
+  const onResizeUp = useCallback((e: React.PointerEvent) => {
+    if (isResizing.current) {
+      isResizing.current = false;
+      (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+    }
+  }, []);
+
+  // Input submit
+  const handleSubmit = useCallback(() => {
+    const msg = input.trim();
+    if (!msg || status === "running") return;
+    setInput("");
+    submit(msg);
+  }, [input, status, submit]);
+
+  const handleHint = useCallback(
+    (hint: string) => {
+      if (status === "running") return;
+      submit(hint);
+    },
+    [status, submit]
+  );
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        handleSubmit();
+      }
+      if (e.key === "Escape" && status === "running") {
+        abort();
+      }
+    },
+    [handleSubmit, status, abort]
+  );
+
+  const canSubmit = input.trim().length > 0 && status !== "running";
 
   return (
     <div
-      className="rounded-lg border border-card-border bg-card-bg/60 px-3 py-2"
-      style={{ minHeight: totalHeight + BUBBLE_PADDING }}
+      className="absolute right-0 top-0 bottom-0 z-30 flex flex-col border-l border-card-border bg-canvas-elevated/95 backdrop-blur-sm"
+      style={{ width: panelWidth }}
+      role="complementary"
+      aria-label="Strata Agent chat panel"
     >
-      <p className="text-xs text-text-muted mb-1 font-mono">{timestamp}</p>
+      {/* Resize handle */}
       <div
-        className="text-xs font-mono text-text-secondary"
-        style={{ lineHeight: `${LINE_HEIGHT}px` }}
-      >
-        {lines.map((line, i) => (
-          <div
-            key={i}
-            className="flex w-full"
-            style={{ overflow: "hidden", whiteSpace: "nowrap" }}
+        className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-accent/20 transition-colors z-10"
+        onPointerDown={onResizeDown}
+        onPointerMove={onResizeMove}
+        onPointerUp={onResizeUp}
+        aria-label="Resize panel"
+        role="separator"
+        aria-orientation="vertical"
+        tabIndex={-1}
+      />
+
+      {/* Header */}
+      <div className="flex items-center justify-between border-b border-card-border px-4 py-3 flex-shrink-0">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-semibold text-text-primary">Agent</span>
+          <StatusPill status={status} />
+        </div>
+        {status === "running" && (
+          <button
+            onClick={abort}
+            className="text-xs text-text-muted hover:text-text-primary border border-card-border hover:border-accent/30 rounded-lg px-2 py-1 transition-colors"
+            aria-label="Abort agent"
           >
-            {line.fragments.map((frag, j) => (
-              <span
-                key={j}
-                className={frag.className}
-                style={{
-                  marginLeft: frag.gapBefore > 0 ? `${frag.gapBefore}px` : undefined,
-                  ...(frag.color
-                    ? {
-                        background: frag.color + "18",
-                        color: frag.color,
-                      }
-                    : {}),
-                }}
-              >
-                {frag.text}
-              </span>
-            ))}
-          </div>
-        ))}
+            ✕ Stop
+          </button>
+        )}
+      </div>
+
+      {/* Message list */}
+      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-3 scroll-smooth">
+        {log.length === 0 ? (
+          <EmptyState onHint={handleHint} />
+        ) : (
+          <>
+            {groups.map((group, i) => {
+              if (group.kind === "step") {
+                return <StepRow key={group.call.id} call={group.call} result={group.result} />;
+              }
+              const { entry } = group;
+              if (entry.type === "user") {
+                return <UserBubble key={entry.id} content={entry.content} />;
+              }
+              if (entry.type === "assistant") {
+                const isActive = status === "running" && entry.id === lastAssistantId;
+                // Was this assistant's JSON content absorbed by an apply_canvas_ops tool_call later in the log?
+                const idx = log.findIndex((e) => e.id === entry.id);
+                const absorbed = log
+                  .slice(idx + 1)
+                  .some((e) => e.type === "tool_call" && e.toolName === "apply_canvas_ops");
+                return (
+                  <AssistantBubble
+                    key={entry.id}
+                    content={entry.content}
+                    isStreaming={isActive}
+                    absorbed={absorbed}
+                  />
+                );
+              }
+              if (entry.type === "error") {
+                return <ErrorBubble key={entry.id} content={entry.content} />;
+              }
+              return null;
+            })}
+            <div ref={bottomRef} />
+          </>
+        )}
+      </div>
+
+      {/* Input area */}
+      <div className="border-t border-card-border p-3 flex-shrink-0">
+        <div className="flex items-end gap-2">
+          <textarea
+            ref={textareaRef}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={status === "running" ? "Agent is running…" : "Describe a pipeline…"}
+            disabled={status === "running"}
+            rows={1}
+            className="flex-1 resize-none bg-card-bg border border-card-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent/50 transition-colors leading-relaxed disabled:opacity-40 disabled:cursor-not-allowed"
+            style={{ maxHeight: 120, overflow: "auto" }}
+            aria-label="Message input"
+          />
+          <button
+            onClick={status === "running" ? abort : handleSubmit}
+            disabled={status !== "running" && !canSubmit}
+            className={`flex-shrink-0 w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
+              status === "running"
+                ? "bg-error/20 border border-error/40 text-error hover:bg-error/30"
+                : canSubmit
+                ? "bg-accent/20 border border-accent/40 text-accent hover:bg-accent/30"
+                : "bg-card-bg border border-card-border text-text-muted cursor-not-allowed opacity-40"
+            }`}
+            aria-label={status === "running" ? "Stop agent" : "Send message"}
+          >
+            {status === "running" ? (
+              <span className="text-xs font-bold">✕</span>
+            ) : (
+              <span className="text-sm">↑</span>
+            )}
+          </button>
+        </div>
+        <p className="text-[10px] text-text-muted mt-1.5 px-1">
+          Enter to send · Shift+Enter for newline · Esc to abort
+        </p>
       </div>
     </div>
   );

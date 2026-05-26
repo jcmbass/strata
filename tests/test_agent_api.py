@@ -165,6 +165,94 @@ def test_streams_tool_call_and_result_events(client):
 # xAI error passthrough
 # ---------------------------------------------------------------------------
 
+def test_fallback_parser_executes_ops_from_json_text(client):
+    """Model outputs ops as raw JSON text → fallback synthesizes tool_call event."""
+    ops_json = json.dumps({
+        "ops": [
+            {"op": "create_card", "id": "s1-1", "title": "Source", "x": 80, "y": 200},
+            {"op": "create_card", "id": "s1-2", "title": "Deploy", "x": 340, "y": 200},
+            {"op": "connect_cards", "from_id": "s1-1", "to_id": "s1-2"},
+        ]
+    })
+    # Model responds with plain JSON text, zero tool_calls in delta
+    lines = [
+        f"data: {json.dumps(_xai_chunk(ops_json))}",
+        f"data: {json.dumps(_xai_chunk(finish='stop'))}",
+        "data: [DONE]",
+    ]
+    mock_client = _make_xai_mock(lines)
+
+    with patch("api.agent.httpx.AsyncClient", return_value=mock_client):
+        with client.stream("POST", "/api/agent/chat", json=BASE_PAYLOAD) as r:
+            events = [json.loads(l[6:]) for l in r.iter_lines() if l.startswith("data: ")]
+
+    tc = next((e for e in events if e["type"] == "tool_call"), None)
+    assert tc is not None, "Fallback should synthesize a tool_call event"
+    assert tc["name"] == "apply_canvas_ops"
+    assert len(tc["args"]["ops"]) == 3
+
+    tr = next((e for e in events if e["type"] == "tool_result"), None)
+    assert tr is not None
+    assert tr["success"] is True
+
+
+def test_fallback_parser_ignores_plain_prose(client):
+    """Model responds with prose (not JSON) → no tool_call synthesized, just done."""
+    lines = [
+        f"data: {json.dumps(_xai_chunk('I cannot help with that.'))}",
+        f"data: {json.dumps(_xai_chunk(finish='stop'))}",
+        "data: [DONE]",
+    ]
+    mock_client = _make_xai_mock(lines)
+
+    with patch("api.agent.httpx.AsyncClient", return_value=mock_client):
+        with client.stream("POST", "/api/agent/chat", json=BASE_PAYLOAD) as r:
+            events = [json.loads(l[6:]) for l in r.iter_lines() if l.startswith("data: ")]
+
+    assert not any(e["type"] == "tool_call" for e in events)
+    assert any(e["type"] == "done" for e in events)
+
+
+def test_fallback_parser_extracts_fenced_json_with_prose_prefix(client):
+    """Model outputs prose + ```json block → fallback still extracts ops from the fence."""
+    ops = {"ops": [{"op": "create_card", "id": "x1", "title": "Build", "x": 80, "y": 200}]}
+    response_text = f"Here is the pipeline:\n```json\n{json.dumps(ops)}\n```"
+    lines = [
+        f"data: {json.dumps(_xai_chunk(response_text))}",
+        f"data: {json.dumps(_xai_chunk(finish='stop'))}",
+        "data: [DONE]",
+    ]
+    mock_client = _make_xai_mock(lines)
+
+    with patch("api.agent.httpx.AsyncClient", return_value=mock_client):
+        with client.stream("POST", "/api/agent/chat", json=BASE_PAYLOAD) as r:
+            events = [json.loads(l[6:]) for l in r.iter_lines() if l.startswith("data: ")]
+
+    tc = next((e for e in events if e["type"] == "tool_call"), None)
+    assert tc is not None, "Fallback should extract ops from fenced block even with prose prefix"
+    assert tc["args"]["ops"][0]["title"] == "Build"
+
+
+def test_fallback_parser_extracts_embedded_ops_object(client):
+    """Model outputs prose with embedded {\"ops\":[...]} → fallback extracts from brace position."""
+    ops = {"ops": [{"op": "create_card", "id": "x1", "title": "Test", "x": 80, "y": 200}]}
+    response_text = f"Planning done. {json.dumps(ops)}"
+    lines = [
+        f"data: {json.dumps(_xai_chunk(response_text))}",
+        f"data: {json.dumps(_xai_chunk(finish='stop'))}",
+        "data: [DONE]",
+    ]
+    mock_client = _make_xai_mock(lines)
+
+    with patch("api.agent.httpx.AsyncClient", return_value=mock_client):
+        with client.stream("POST", "/api/agent/chat", json=BASE_PAYLOAD) as r:
+            events = [json.loads(l[6:]) for l in r.iter_lines() if l.startswith("data: ")]
+
+    tc = next((e for e in events if e["type"] == "tool_call"), None)
+    assert tc is not None, "Fallback should extract ops embedded in prose"
+    assert tc["args"]["ops"][0]["title"] == "Test"
+
+
 def test_xai_401_streams_auth_error(client):
     mock_response = MagicMock()
     mock_response.status_code = 401
@@ -183,6 +271,31 @@ def test_xai_401_streams_auth_error(client):
             events = [json.loads(l[6:]) for l in r.iter_lines() if l.startswith("data: ")]
 
     assert any(e["type"] == "error" and e["code"] == "auth" for e in events)
+
+
+def test_xai_403_streams_forbidden_error_with_detail(client):
+    mock_response = MagicMock()
+    mock_response.status_code = 403
+    mock_response.aread = AsyncMock(
+        return_value=b'{"error": "Your team doesn\'t have any credits yet."}'
+    )
+
+    mock_stream_cm = MagicMock()
+    mock_stream_cm.__aenter__ = AsyncMock(return_value=mock_response)
+    mock_stream_cm.__aexit__ = AsyncMock(return_value=None)
+
+    mock_client = MagicMock()
+    mock_client.stream = MagicMock(return_value=mock_stream_cm)
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=None)
+
+    with patch("api.agent.httpx.AsyncClient", return_value=mock_client):
+        with client.stream("POST", "/api/agent/chat", json=BASE_PAYLOAD) as r:
+            events = [json.loads(l[6:]) for l in r.iter_lines() if l.startswith("data: ")]
+
+    err = next(e for e in events if e["type"] == "error")
+    assert err["code"] == "forbidden"
+    assert "credits" in err["message"].lower()
 
 
 def test_xai_429_streams_rate_limit_error(client):

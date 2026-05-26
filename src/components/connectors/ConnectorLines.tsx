@@ -61,6 +61,7 @@ export const ConnectorLines = memo(function ConnectorLines() {
   return (
     <svg
       className="absolute inset-0 pointer-events-none select-none"
+      style={{ overflow: "visible", width: 1, height: 1 }}
       aria-hidden="true"
     >
       {lines.map(({ conn, start, end }) => {

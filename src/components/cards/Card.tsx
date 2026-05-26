@@ -117,6 +117,7 @@ export const Card = memo(function Card({ card }: CardProps) {
         top: position.y,
         width: size.width,
         height: size.height,
+        animation: "card-appear 0.22s ease-out both",
       }}
       role="region"
       aria-label={`${title} card. ${connectedTo.length} connections.`}
