@@ -26,6 +26,10 @@ load_dotenv(".env.local", override=True)
 
 XAI_BASE = "https://api.x.ai/v1"
 MAX_ITERATIONS = 5
+# Generous timeout — xAI's grok-4 family has been slow to first-token at times
+# (observed 30-60s for trivial prompts during heavy load). 90s covers that
+# without making the user wait absurdly long if the service is fully down.
+AGENT_TIMEOUT_S = 90.0
 
 
 def _xai_model() -> str:
@@ -168,7 +172,7 @@ async def _agent_stream(body: ChatRequest) -> AsyncGenerator[str, None]:
         content_buffer = ""
 
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(30.0)) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(AGENT_TIMEOUT_S)) as client:
                 async with client.stream(
                     "POST",
                     f"{XAI_BASE}/chat/completions",
@@ -245,7 +249,7 @@ async def _agent_stream(body: ChatRequest) -> AsyncGenerator[str, None]:
                                 tool_calls_buffer[idx]["args_buffer"] += fn["arguments"]
 
         except httpx.TimeoutException:
-            yield _sse({"type": "error", "code": "timeout", "message": "Agent did not respond in 30s — try again"})
+            yield _sse({"type": "error", "code": "timeout", "message": f"Agent did not respond in {int(AGENT_TIMEOUT_S)}s — xAI may be under load, try again"})
             return
         except httpx.RequestError:
             yield _sse({"type": "error", "code": "network", "message": "Network error connecting to xAI"})
