@@ -9,12 +9,6 @@ const mockCard: CardData = {
   position: { x: 100, y: 100 },
   size: { width: 320, height: 200 },
   title: "Test Pipeline",
-  content: [
-    { kind: "text", text: "Test content for the card." },
-  ],
-  serviceIcons: [
-    { id: "gh", name: "GitHub Actions", label: "Actions", color: "#a855f7" },
-  ],
   connectedTo: [],
 };
 

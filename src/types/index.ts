@@ -8,12 +8,6 @@ export interface Size {
   height: number;
 }
 
-export type RichInlineSpec =
-  | { kind: "text"; text: string }
-  | { kind: "code"; text: string }
-  | { kind: "link"; text: string }
-  | { kind: "chip"; text: string; color: string };
-
 export type TechKey =
   | "github"
   | "npm"
@@ -33,19 +27,10 @@ export interface CardData {
   position: Position;
   size: Size;
   title: string;
-  content: RichInlineSpec[];
-  serviceIcons: ServiceIcon[];
   connectedTo: string[];
   tech?: TechKey;
   runState?: RunState;
   runDurationMs?: number;
-}
-
-export interface ServiceIcon {
-  id: string;
-  name: string;
-  label: string;
-  color: string;
 }
 
 export interface Connection {

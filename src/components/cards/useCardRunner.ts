@@ -7,9 +7,9 @@ import { buildLogLines, pickDuration, type LogLine } from "./cardLogs";
  * Drives the simulated "run" of a single pipeline card:
  *   idle → running (streams log lines on a realistic cadence) → success → idle (reset)
  *
- * Pretext alignment: each line is appended as it "arrives," giving the terminal
- * body variable-length content that gets laid out by the same useRichText machinery
- * that powers the demo card — no fixed grid, no overflow surprises.
+ * The streamed lines feed Card.tsx's terminal, where useLogReflow lays them
+ * out with Pretext — so the cadence here is what makes the wrap behaviour
+ * visible (a long log line appearing mid-run reflows the rows below it).
  */
 export interface UseCardRunner {
   visibleLines: LogLine[];

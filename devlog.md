@@ -671,3 +671,86 @@ $ npx playwright test
 - **`$` como overlay vs incluir en el texto del cmd**: incluido sería más simple pero perdés el accent color. El usuario aprecia detalles visuales, mantengo el overlay. Trade-off: 1 LOC más + 1 useState de offset implícito = vale.
 - **Absolute positioning del terminal**: la alternativa era CSS `flex-wrap` o el comportamiento natural del texto. Pretext requiere absolute para preservar su layout. Como bonus, hace el container scroll automáticamente cuando `totalHeight > terminalHeight`, sin trabajo extra.
 - **Mantengo `useTextReflow` en src/pretext/**: dudé por un momento si borrarlo también (es dead code post-removal). Lo dejé porque (a) tiene tests independientes que cubren la lógica de obstacle carving, (b) es código de librería de calidad demo-able, (c) el usuario fue específico — "el card legado" — no la implementación.
+
+---
+
+## 2026-05-26 — Bug: empty-state hint mal posicionado + barrido de orphans post-eliminación
+
+### Síntoma
+Tras eliminar `TextReflowCard`, el hint `"Right-click to add a stage, or describe a pipeline in the chat →"` aparecía comprimido en la esquina superior izquierda del canvas en vez de centrado.
+
+### Causa raíz
+El hint vivía dentro del wrapper de zoom/pan:
+```tsx
+<div className="absolute top-0 left-0 w-0 h-0" style={{ transform: canvasTransform }}>
+  ...
+  {cards.length === 0 && (
+    <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 ...">
+      <p>Right-click to add a stage...</p>
+    </div>
+  )}
+</div>
+```
+Las clases `left-1/2 top-1/2` resuelven contra el parent. Pero el parent es `w-0 h-0` (truco intencional para que los hijos absolutos puedan vivir en un sistema de coordenadas escalado sin ocupar layout). 50% de cero = 0px. Y `-translate-x-1/2 -translate-y-1/2` traslada el div media-altura/ancho hacia la izquierda y arriba — el hint terminaba con sus coordenadas negativas, visualmente apilado contra la esquina (0,0).
+
+El bug era **latente**: en la versión previa nunca se mostraba porque `showReflow` arrancaba en `true`, así que el hint solo aparecía después de que el usuario cerrara el demo TextReflowCard. Al eliminar la condición `showReflow`, el bug se hizo visible.
+
+### Fix
+Mover el hint **fuera** del wrapper transformado, al nivel del contenedor del canvas. Ahí `left-1/2 top-1/2` resuelven contra el viewport completo. Adicional: `pointer-events-none` y `aria-hidden` para no interferir con el handleCanvasClick ni con SR (es decoración informativa, no semántica navegable).
+
+```tsx
+{cards.length === 0 && (
+  <div
+    className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 ... pointer-events-none"
+    aria-hidden="true"
+  >
+    <p>Right-click to add a stage, or describe a pipeline in the chat →</p>
+  </div>
+)}
+```
+
+### Lección + barrido de orphans
+
+El bug surgió porque al borrar `TextReflowCard` solo limpié las referencias inmediatas (import, state, mount) sin revisar qué otras suposiciones dependían de ello (el hint vivía bajo la misma condición). Más en general, el patrón "eliminar un componente y olvidar que dejó código asociado huérfano" se repite en este proyecto:
+
+**Orphans encontrados por barrido sistemático (grep de los símbolos que tocaba el componente eliminado):**
+
+| Archivo | Estado | Origen |
+|---|---|---|
+| `src/components/cards/RichLabelChips.tsx` | huérfano desde el overhaul de cards | Eliminado |
+| `src/pretext/useRichLabels.ts` | único consumer era RichLabelChips | Eliminado |
+| `src/pretext/useRichText.ts` | único consumer era el cmd line del Card pre-reflow | Eliminado |
+| `ServiceIcon` interface en `types/index.ts` | solo usado por RichLabelChips + CardData.serviceIcons | Eliminado |
+| `RichInlineSpec` type en `types/index.ts` | solo usado por useRichText + CardData.content | Eliminado |
+| `CardData.content: RichInlineSpec[]` | nunca leído desde el rewrite del Card | Eliminado |
+| `CardData.serviceIcons: ServiceIcon[]` | nunca leído desde el rewrite del Card | Eliminado |
+| `content: []` y `serviceIcons: []` en 6 call sites | defaults a propiedades muertas | Eliminados |
+| `vi.mock("@chenglou/pretext/rich-inline", ...)` en setup.ts | mocks de hooks eliminados | Eliminado |
+| `layoutNextLineRange` y `materializeLineRange` en el mock de pretext | API solo usada por useRichText | Eliminados |
+| Doc comment en `useCardRunner.ts` que mencionaba "useRichText machinery" | obsoleto | Reescrito |
+| `queuedCardIds: []` faltante en fixtures de `transaction.test.ts` y `harness.test.ts` | añadido cuando extendí CanvasState en Bloque B, los fixtures nunca se actualizaron | Añadido |
+
+### Qué se mantiene (decisión explícita)
+
+- **`useTextReflow`** + `useTextReflow.test.ts`: hook con soporte de obstacles, único consumer ya eliminado pero tests robustos que cubren la lógica de carve-text-line-slots. Es código de librería viable, no huérfano de bug.
+- **`useBubbleLayout`** + `useBubbleLayout.test.ts`: misma categoría — hook tested, sin consumer en el árbol actual, queda como API de librería.
+
+Estos no son orphans porque tienen tests propios (intención explícita de mantenerlos como utilidades reutilizables). La regla aplicada: **un símbolo es huérfano cuando no hay consumer Y no hay test que lo ejercite**.
+
+### Proceso preventivo a partir de ahora
+
+Cada vez que elimine un componente, debo correr este barrido antes de commitear:
+
+```bash
+grep -rn "<NOMBRE-COMPONENTE>\|<HOOK-EXPORTADO>\|<TIPO-RELACIONADO>" src/
+```
+
+Y verificar que cada match sigue teniendo sentido. Si un campo del modelo (ej `CardData.content`) ya no tiene consumer, debe ser eliminado, no quedar como `: []` ceremonial en todos los call sites.
+
+### Verificación
+
+- `npx tsc --noEmit` → 0 errores ✅
+- `npx vitest run` → 47 passed ✅
+- `.venv/bin/pytest tests/ -q` → 25 passed ✅
+- `npx playwright test` → 1 passed ✅
+- Empty state hint ahora aparece centrado correctamente en canvas vacío.

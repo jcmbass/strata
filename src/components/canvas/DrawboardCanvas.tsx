@@ -51,13 +51,20 @@ export function DrawboardCanvas() {
         {cards.map((card) => (
           <Card key={card.id} card={card} />
         ))}
-
-        {cards.length === 0 && (
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center select-none">
-            <p className="text-text-muted text-sm">Right-click to add a stage, or describe a pipeline in the chat →</p>
-          </div>
-        )}
       </div>
+
+      {/* Empty-state hint lives OUTSIDE the zoom-transformed `w-0 h-0` group
+          so its `left-1/2 top-1/2` resolves against the actual viewport. */}
+      {cards.length === 0 && (
+        <div
+          className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center select-none pointer-events-none"
+          aria-hidden="true"
+        >
+          <p className="text-text-muted text-sm">
+            Right-click to add a stage, or describe a pipeline in the chat →
+          </p>
+        </div>
+      )}
 
       <PipelineControls />
     </div>

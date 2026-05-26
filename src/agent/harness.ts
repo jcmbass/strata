@@ -65,8 +65,6 @@ export function executeOp(op: Op, dispatch: Dispatch<HarnessCanvasAction>): bool
           title: op.title,
           position: { x: op.x ?? 80, y: op.y ?? 200 },
           size: { width: op.width ?? 260, height: op.height ?? 200 },
-          content: [],
-          serviceIcons: [],
           connectedTo: [],
           tech: op.tech ?? undefined,
           runState: "idle",

@@ -27,8 +27,6 @@ function createCard(x: number, y: number): CardData {
     position: { x, y },
     size: { width: 260, height: 200 },
     title: preset.title,
-    content: [],
-    serviceIcons: [],
     connectedTo: [],
     tech: preset.tech,
     runState: "idle",

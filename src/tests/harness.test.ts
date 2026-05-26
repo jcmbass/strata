@@ -29,6 +29,7 @@ const emptyCanvas: CanvasState = {
   connectingFromId: null,
   toolbarPosition: null,
   toolbarVisible: false,
+  queuedCardIds: [],
 };
 
 const canvasWithCard: CanvasState = {
@@ -39,8 +40,6 @@ const canvasWithCard: CanvasState = {
       title: "Source",
       position: { x: 100, y: 200 },
       size: { width: 200, height: 120 },
-      content: [],
-      serviceIcons: [],
       connectedTo: [],
     },
   ],
