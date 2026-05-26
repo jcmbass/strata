@@ -18,6 +18,7 @@ type CanvasAction =
   | { type: "HIDE_TOOLBAR" }
   | { type: "SET_CARD_RUN_STATE"; id: string; runState: RunState; durationMs?: number }
   | { type: "RESET_ALL_RUN_STATES" }
+  | { type: "SET_QUEUED_CARDS"; ids: string[] }
   | { type: "RESET_CANVAS"; state: CanvasState };
 
 const initialState: CanvasState = {
@@ -28,6 +29,7 @@ const initialState: CanvasState = {
   connectingFromId: null,
   toolbarPosition: null,
   toolbarVisible: false,
+  queuedCardIds: [],
 };
 
 function canvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
@@ -114,7 +116,10 @@ function canvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
       return {
         ...state,
         cards: state.cards.map((c) => ({ ...c, runState: "idle" as const, runDurationMs: undefined })),
+        queuedCardIds: [],
       };
+    case "SET_QUEUED_CARDS":
+      return { ...state, queuedCardIds: action.ids };
     case "RESET_CANVAS":
       return action.state;
     default:

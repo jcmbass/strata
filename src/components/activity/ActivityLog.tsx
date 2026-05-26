@@ -59,14 +59,14 @@ function StatusPill({ status }: { status: AgentStatus }) {
   if (status === "idle" || status === "done") return null;
   if (status === "running") {
     return (
-      <span className="flex items-center gap-1.5 text-xs text-accent font-medium">
+      <span className="flex items-center gap-1.5 text-xs text-accent font-medium transition-colors duration-200">
         <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
         Running
       </span>
     );
   }
   return (
-    <span className="flex items-center gap-1.5 text-xs text-error font-medium">
+    <span className="flex items-center gap-1.5 text-xs text-error font-medium transition-colors duration-200">
       <span className="w-1.5 h-1.5 rounded-full bg-error" />
       Error
     </span>
@@ -202,7 +202,7 @@ function EmptyState({ onHint }: { onHint: (hint: string) => void }) {
           <button
             key={hint}
             onClick={() => onHint(hint)}
-            className="text-left text-xs text-text-muted hover:text-text-secondary border border-card-border hover:border-accent/30 hover:bg-accent/5 rounded-xl px-3 py-2 transition-colors"
+            className="focus-ring text-left text-xs text-text-muted hover:text-text-secondary border border-card-border hover:border-accent/30 hover:bg-accent/5 rounded-xl px-3 py-2 transition-colors duration-150"
           >
             {hint}
           </button>
@@ -340,7 +340,7 @@ export function ActivityLog() {
         {status === "running" && (
           <button
             onClick={abort}
-            className="text-xs text-text-muted hover:text-text-primary border border-card-border hover:border-accent/30 rounded-lg px-2 py-1 transition-colors"
+            className="focus-ring text-xs text-text-muted hover:text-text-primary border border-card-border hover:border-accent/30 rounded-lg px-2 py-1 transition-colors duration-150"
             aria-label="Abort agent"
           >
             ✕ Stop
@@ -399,14 +399,14 @@ export function ActivityLog() {
             placeholder={status === "running" ? "Agent is running…" : "Describe a pipeline…"}
             disabled={status === "running"}
             rows={1}
-            className="flex-1 resize-none bg-card-bg border border-card-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent/50 transition-colors leading-relaxed disabled:opacity-40 disabled:cursor-not-allowed"
+            className="focus-ring flex-1 resize-none bg-card-bg border border-card-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-muted transition-colors duration-150 leading-relaxed disabled:opacity-40 disabled:cursor-not-allowed"
             style={{ maxHeight: 120, overflow: "auto" }}
             aria-label="Message input"
           />
           <button
             onClick={status === "running" ? abort : handleSubmit}
             disabled={status !== "running" && !canSubmit}
-            className={`flex-shrink-0 w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
+            className={`focus-ring flex-shrink-0 w-9 h-9 rounded-xl flex items-center justify-center transition-colors duration-150 ${
               status === "running"
                 ? "bg-error/20 border border-error/40 text-error hover:bg-error/30"
                 : canSubmit

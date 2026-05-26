@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useCanvasState } from "../../context/CanvasContext";
 import type { CardData, Connection } from "../../types";
 
@@ -34,6 +34,8 @@ function getEdgePoint(
   };
 }
 
+const DRAW_DURATION_MS = 320;
+
 export const ConnectorLines = memo(function ConnectorLines() {
   const { cards, connections, selectedCardId } = useCanvasState();
 
@@ -58,6 +60,40 @@ export const ConnectorLines = memo(function ConnectorLines() {
     }[];
   }, [cards, connections]);
 
+  // Track which connections are mid-draw so the first paint shows the line
+  // tracing from source → target rather than appearing all at once.
+  const seenRef = useRef<Set<string>>(new Set());
+  const [drawingIds, setDrawingIds] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    const fresh: string[] = [];
+    for (const c of connections) {
+      if (!seenRef.current.has(c.id)) fresh.push(c.id);
+    }
+    if (fresh.length === 0) {
+      // Prune stale ids from the seen set when connections are removed
+      const live = new Set(connections.map((c) => c.id));
+      for (const id of Array.from(seenRef.current)) {
+        if (!live.has(id)) seenRef.current.delete(id);
+      }
+      return;
+    }
+    for (const id of fresh) seenRef.current.add(id);
+    setDrawingIds((prev) => {
+      const next = new Set(prev);
+      for (const id of fresh) next.add(id);
+      return next;
+    });
+    const timer = window.setTimeout(() => {
+      setDrawingIds((prev) => {
+        const next = new Set(prev);
+        for (const id of fresh) next.delete(id);
+        return next;
+      });
+    }, DRAW_DURATION_MS + 40);
+    return () => window.clearTimeout(timer);
+  }, [connections]);
+
   return (
     <svg
       className="absolute inset-0 pointer-events-none select-none"
@@ -68,6 +104,19 @@ export const ConnectorLines = memo(function ConnectorLines() {
         const isSelected =
           selectedCardId === conn.fromCardId ||
           selectedCardId === conn.toCardId;
+        const isDrawing = drawingIds.has(conn.id);
+        const length = Math.hypot(end.x - start.x, end.y - start.y);
+
+        const lineStyle: React.CSSProperties = isDrawing
+          ? ({
+              strokeDasharray: length,
+              strokeDashoffset: 0,
+              animation: `connector-draw ${DRAW_DURATION_MS}ms ease-out both`,
+              // CSS var consumed by the @keyframes
+              "--connector-len": `${length}`,
+            } as React.CSSProperties)
+          : {};
+
         return (
           <g key={conn.id}>
             <line
@@ -77,7 +126,8 @@ export const ConnectorLines = memo(function ConnectorLines() {
               y2={end.y}
               stroke={isSelected ? "var(--color-connector-active)" : "var(--color-connector)"}
               strokeWidth={isSelected ? 2 : 1}
-              strokeDasharray={isSelected ? "none" : "4 3"}
+              strokeDasharray={isDrawing ? undefined : isSelected ? "none" : "4 3"}
+              style={lineStyle}
               className="transition-colors"
             />
             <circle

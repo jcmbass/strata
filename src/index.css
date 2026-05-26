@@ -113,3 +113,49 @@ body {
   from { opacity: 0; transform: translateY(2px); }
   to   { opacity: 1; transform: translateY(0); }
 }
+
+/* Connector draw-in: line traces from source to target when a connection appears. */
+@keyframes connector-draw {
+  from { stroke-dashoffset: var(--connector-len, 200); }
+  to   { stroke-dashoffset: 0; }
+}
+
+/* Pulse used for cards that are queued in the next pipeline wave. */
+@keyframes queued-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.0); }
+  50%      { box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25); }
+}
+
+.is-queued {
+  animation: queued-pulse 1.4s ease-in-out infinite;
+}
+
+/*
+ * Reusable focus ring. Replaces the patchwork of focus:border-* / focus:ring-*
+ * across the app so every interactive surface shares the same visual.
+ */
+.focus-ring {
+  outline: none;
+  transition: box-shadow 150ms ease, border-color 150ms ease;
+}
+.focus-ring:focus-visible {
+  box-shadow: 0 0 0 2px var(--color-canvas), 0 0 0 4px var(--color-accent);
+  border-color: var(--color-accent) !important;
+}
+
+/*
+ * Strictly disable motion when the user prefers reduced motion.
+ * This is the accessibility-first stance: kill animations and transitions,
+ * keep colours/transforms static. The cursor blink, log-line fade, card
+ * appear, queued pulse and connector draw all collapse to instant state.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

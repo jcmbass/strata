@@ -55,6 +55,7 @@ export function PipelineControls() {
   const reset = useCallback(() => {
     cancelRef.current = true;
     dispatch({ type: "RESET_ALL_RUN_STATES" });
+    dispatch({ type: "SET_QUEUED_CARDS", ids: [] });
     setIsRunning(false);
   }, [dispatch]);
 
@@ -67,9 +68,18 @@ export function PipelineControls() {
     const edges = connections.map((c) => ({ from: c.fromCardId, to: c.toCardId }));
     const waves = buildRunWaves(cards, edges);
 
-    for (const wave of waves) {
+    // Pre-mark every queued card (everything beyond wave 0) so they pulse from the start.
+    const allQueued = waves.slice(1).flat();
+    if (allQueued.length) dispatch({ type: "SET_QUEUED_CARDS", ids: allQueued });
+
+    for (let i = 0; i < waves.length; i++) {
       if (cancelRef.current) break;
-      // Trigger all cards in the wave simultaneously
+      const wave = waves[i];
+
+      // Cards in this wave are no longer "queued" — they're starting now.
+      const remainingQueued = waves.slice(i + 1).flat();
+      dispatch({ type: "SET_QUEUED_CARDS", ids: remainingQueued });
+
       const cardObjs = wave
         .map((id) => cards.find((c) => c.id === id))
         .filter(Boolean) as CardData[];
@@ -78,7 +88,6 @@ export function PipelineControls() {
         dispatch({ type: "SET_CARD_RUN_STATE", id: c.id, runState: "running" });
       }
 
-      // Wait for the slowest in the wave + small jitter
       const longest = Math.max(
         ...cardObjs.map((c) => {
           const tech: TechKey = c.tech ?? detectTech(c.title);
@@ -88,6 +97,7 @@ export function PipelineControls() {
       await new Promise((r) => setTimeout(r, longest + 250));
     }
 
+    dispatch({ type: "SET_QUEUED_CARDS", ids: [] });
     setIsRunning(false);
   }, [cards, connections, dispatch, isRunning]);
 
@@ -99,7 +109,7 @@ export function PipelineControls() {
         type="button"
         onClick={runAll}
         disabled={isRunning}
-        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-text-primary hover:bg-accent/15 hover:text-accent transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+        className="focus-ring flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-text-primary hover:bg-accent/15 hover:text-accent transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed"
         aria-label="Run pipeline"
         title="Run pipeline (topological order, parallel where possible)"
       >
@@ -112,7 +122,7 @@ export function PipelineControls() {
       <button
         type="button"
         onClick={reset}
-        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-text-muted hover:bg-card-bg hover:text-text-primary transition-colors"
+        className="focus-ring flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-text-muted hover:bg-card-bg hover:text-text-primary transition-colors duration-150"
         aria-label="Reset all stages"
         title="Reset all stages to idle"
       >

@@ -88,7 +88,7 @@ function StatusGlyph({
       type="button"
       onClick={onPlay}
       onPointerDown={(e) => e.stopPropagation()}
-      className="inline-flex items-center justify-center w-6 h-6 rounded-md border border-card-border text-text-muted hover:text-accent hover:border-accent/40 hover:bg-accent/10 transition-colors"
+      className="focus-ring inline-flex items-center justify-center w-6 h-6 rounded-md border border-card-border text-text-muted hover:text-accent hover:border-accent/40 hover:bg-accent/10 transition-colors duration-150"
       aria-label="Play stage"
       title="Play stage"
     >
@@ -101,12 +101,13 @@ function StatusGlyph({
 
 export const Card = memo(function Card({ card }: CardProps) {
   const dispatch = useCanvasDispatch();
-  const { viewport, selectedCardId, connectingFromId } = useCanvasState();
+  const { viewport, selectedCardId, connectingFromId, queuedCardIds } = useCanvasState();
   const { id, position, size, title, connectedTo } = card;
 
   const tech: TechKey = card.tech ?? detectTech(title);
   const techMeta = TECH_META[tech];
   const runState = card.runState ?? "idle";
+  const isQueued = runState === "idle" && queuedCardIds.includes(id);
   const { visibleLines, play } = useCardRunner(id, tech, runState);
 
   const dragStartPos = useRef(position);
@@ -200,7 +201,9 @@ export const Card = memo(function Card({ card }: CardProps) {
 
   return (
     <div
-      className={`absolute rounded-xl border shadow-lg overflow-hidden transition-colors ${
+      className={`absolute rounded-xl border shadow-lg overflow-hidden transition-colors duration-150 ${
+        isQueued ? "is-queued " : ""
+      }${
         isSelected
           ? "border-accent bg-card-bg"
           : isConnectingFrom

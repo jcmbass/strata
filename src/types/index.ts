@@ -69,4 +69,6 @@ export interface CanvasState {
   connectingFromId: string | null;
   toolbarPosition: Position | null;
   toolbarVisible: boolean;
+  /** Card IDs in the next pipeline wave (transient UI hint while a run is in flight). */
+  queuedCardIds: string[];
 }

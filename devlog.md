@@ -394,3 +394,59 @@ Las cards default (rebote del demo de Pretext) eran genéricas: título + placeh
 - **Pretext sigue visible pero secundario.** `TextReflowCard` se mantiene como demo de Pretext (renderea solo en canvas vacío) y `Card.tsx` usa `useRichText` para reflowear el `$ command`. El usuario quería no descartar Pretext, este es el equilibrio: el showcase principal es el entorno agentic, Pretext es la tech que demuestra capacidad técnica sin competir por la atención.
 - **Topological waves vs DAG estricto.** El runner no exige acyclic; cualquier ciclo o orphan se flushea como wave final. Esto evita que el reviewer rompa el demo con un grafo malformado y se quede mirando un spinner infinito.
 - **Cards orphan corren igual.** Si el usuario crea una card sin conexiones, igual entra como wave 0 y corre — el demo nunca "no hace nada".
+
+---
+
+## 2026-05-26 — Día 6 Bloque B: microinteractions polish
+
+### Contexto
+Las interacciones existentes (card-appear, log-line-in, cursor-blink) eran sólidas pero inconsistentes con el resto de la UI: focus states ad-hoc por componente, transitions de duraciones variadas (`transition-colors` sin `duration-*`), conexiones que aparecían instantáneamente sin sensación de "trazo", y ninguna pista visual de qué cards estaban encoladas en la próxima wave del pipeline. Bloque B unifica esos detalles y suma una capa de accesibilidad.
+
+### Cambios
+
+**`src/index.css`** — fundación de polish a nivel global:
+- `.focus-ring` reutilizable — `outline:none` + `box-shadow` doble (canvas color + accent) en `:focus-visible`. Reemplaza patchwork por componente.
+- `@keyframes connector-draw` — anima `stroke-dashoffset` desde `--connector-len` (CSS var, seteada en el line element con la longitud calculada) hasta `0`. Da el efecto de "trazo" del source al target.
+- `@keyframes queued-pulse` + `.is-queued` — box-shadow ring que late cada 1.4s para cards encoladas.
+- `@media (prefers-reduced-motion: reduce)` — colapsa TODAS las animaciones y transiciones a 0.001ms. Selectores universales `*, *::before, *::after` con `!important` para garantizar que keyframes locales también se desactiven. Accesibilidad strict-off según preferencia del Bloque B.
+
+**`src/components/connectors/ConnectorLines.tsx`** — draw-in animation:
+- `seenRef: Set<string>` (ref) acumula los IDs de connections ya vistas. Pruning automático cuando se eliminan.
+- `drawingIds: Set<string>` (state) marca las connections que están actualmente animando.
+- `useEffect([connections])` diffea: IDs nuevos entran a `drawingIds`, setTimeout de `DRAW_DURATION_MS + 40` los saca.
+- Render: si `isDrawing`, la `<line>` usa `strokeDasharray={length}` + animation con CSS var `--connector-len`. Si no, vuelve al estilo `4 3` dashed (o solid si selected). La longitud se calcula con `Math.hypot(dx, dy)`.
+
+**`src/types/index.ts`** + **`src/context/CanvasContext.tsx`** — soporte de queued state:
+- `CanvasState.queuedCardIds: string[]` (campo transitorio).
+- Nuevas acciones `SET_QUEUED_CARDS` y `RESET_ALL_RUN_STATES` ahora también limpia queued.
+
+**`src/components/canvas/PipelineControls.tsx`** — orquestación de queued:
+- Antes de la wave 0: `dispatch SET_QUEUED_CARDS` con TODAS las cards de waves[1..]. Pulsan desde el inicio del run.
+- Antes de cada wave i: dispatch con `waves[i+1..]` (descontamos las que ya completaron y la actual). El pulse "se va" wave por wave.
+- Al finalizar / reset: `SET_QUEUED_CARDS ids: []` limpia.
+- Buttons "Run pipeline" y "Reset" ganan `.focus-ring` + `duration-150` para consistencia.
+
+**`src/components/cards/Card.tsx`**:
+- Lee `queuedCardIds` del estado y calcula `isQueued = runState === "idle" && queuedCardIds.includes(id)`.
+- Si queued, agrega `is-queued ` al className del root div → activa el pulse.
+- Play button gana `.focus-ring` + `duration-150`.
+- Root div gana `duration-150` explícito en su `transition-colors`.
+
+**`src/components/activity/ActivityLog.tsx`**:
+- `StatusPill` running/error: `transition-colors duration-200` para que el cambio entre estados (running → done implícito al ocultar; running → error visible) sea suave.
+- Hint buttons del `EmptyState`, botón "Stop", textarea de input, y botón send/abort: todos ahora con `.focus-ring` + `duration-150`. La clase reemplaza los `focus:outline-none focus:border-accent/50` ad-hoc.
+
+### Decisiones de diseño
+
+- **`.focus-ring` con `:focus-visible`, no `:focus`**: `:focus-visible` solo dispara cuando el usuario navega con teclado (Tab) o cuando el browser determina que un anillo es apropiado. Mouse clicks NO disparan el ring, lo cual evita el "anillo molesto" después de cada click. Estándar moderno de a11y.
+- **Box-shadow doble en focus ring**: `0 0 0 2px var(--color-canvas)` crea un "gap" del color del fondo, y `0 0 0 4px var(--color-accent)` el anillo de color real. Funciona sobre cualquier fondo sin recortar el contenido y sin necesidad de `outline-offset`.
+- **CSS variable `--connector-len` en lugar de inline animation**: necesario porque cada línea tiene una longitud distinta y los keyframes son globales. La var resuelve por-elemento sin generar N keyframes.
+- **`queuedCardIds` en CanvasState vs Context separado**: opté por extender CanvasState. Argumento: es estado del canvas (qué cards están en qué fase del run), no algo ortogonal. Snapshot/rollback lo incluye, lo cual es inocuo porque rollback solo ocurre cuando no hay pipeline corriendo.
+- **Strict-off de motion, no damped**: el media query mata animaciones completas en lugar de hacerlas más cortas. Decisión de usuario: si alguien tiene `prefers-reduced-motion: reduce`, espera estática total, no "menos movimiento". Más simple y más respetuoso.
+- **`isQueued` requiere `runState === "idle"`**: una card que ya está running no debería pulsar (ya tiene su propio indicador via spinner). El guard evita doble visual.
+
+### Verificación
+- `npx tsc --noEmit` → 0 errores ✅
+- `npx vitest run` → 43 passed ✅
+- `.venv/bin/pytest tests/ -q` → 25 passed ✅
+- Verificación manual pendiente del usuario: focus rings al tabular, draw-in al crear conexión, queued pulse al darle "Run pipeline" sobre un grafo con waves.
