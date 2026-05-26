@@ -18,20 +18,25 @@ export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
 
-  // Toggle on Ctrl/Cmd+K from anywhere
+  // Toggle on Ctrl/Cmd+K from anywhere.
+  // Registered in capture phase so we can swallow the event before other
+  // window-level handlers (KeyboardShortcuts' Esc → deselect-card) see it
+  // when the palette is the intended target.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        e.stopImmediatePropagation();
         setOpen((v) => !v);
       } else if (e.key === "Escape" && open) {
-        // cmdk handles its own Esc, but only when focused. Also close on global Esc.
+        e.preventDefault();
+        e.stopImmediatePropagation();
         setOpen(false);
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
   }, [open]);
 
   const close = useCallback(() => {
