@@ -85,6 +85,42 @@ TOOLS = [
                                     },
                                     "required": ["op", "id", "title"],
                                 },
+                                {
+                                    "type": "object",
+                                    "description": (
+                                        "Edit an existing pipeline stage. Any field omitted is left "
+                                        "unchanged. Use this to change tech (re-simulates with the new "
+                                        "template), rename, or replace the simulated log output. "
+                                        "Pass custom_logs: [] to clear an override and revert to the "
+                                        "default tech template."
+                                    ),
+                                    "properties": {
+                                        "op": {"type": "string", "enum": ["update_card"]},
+                                        "id": {"type": "string"},
+                                        "title": {"type": "string"},
+                                        "tech": {
+                                            "type": "string",
+                                            "enum": ["github", "npm", "vite", "webpack", "vitest", "eslint", "docker", "kubernetes", "prometheus", "terminal"],
+                                        },
+                                        "custom_logs": {
+                                            "type": "array",
+                                            "description": "Replaces the simulated log body. Each item is one terminal line.",
+                                            "items": {
+                                                "type": "object",
+                                                "properties": {
+                                                    "text": {"type": "string"},
+                                                    "kind": {
+                                                        "type": "string",
+                                                        "enum": ["cmd", "info", "dim", "success", "warn", "error"],
+                                                        "default": "info",
+                                                    },
+                                                },
+                                                "required": ["text"],
+                                            },
+                                        },
+                                    },
+                                    "required": ["op", "id"],
+                                },
                             ]
                         },
                     }
@@ -95,7 +131,7 @@ TOOLS = [
     },
 ]
 
-VALID_OPS = {"create_card", "delete_card", "connect_cards", "disconnect_cards", "move_card", "set_label"}
+VALID_OPS = {"create_card", "delete_card", "connect_cards", "disconnect_cards", "move_card", "set_label", "update_card"}
 
 
 def execute_tool(name: str, args: dict, canvas_state: SerializedCanvasState) -> dict:

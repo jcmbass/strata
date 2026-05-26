@@ -1,5 +1,5 @@
 import { createContext, useContext, useReducer, type ReactNode, type Dispatch } from "react";
-import type { CanvasState, Position, CardData, Connection, RunState } from "../types";
+import type { CanvasState, Position, CardData, Connection, RunState, TechKey, CustomLogLine } from "../types";
 
 type CanvasAction =
   | { type: "SET_VIEWPORT_OFFSET"; offset: Position }
@@ -8,6 +8,11 @@ type CanvasAction =
   | { type: "MOVE_CARD"; id: string; position: Position }
   | { type: "RESIZE_CARD"; id: string; size: { width: number; height: number } }
   | { type: "UPDATE_CARD_TITLE"; id: string; title: string }
+  | {
+      type: "UPDATE_CARD";
+      id: string;
+      patch: { title?: string; tech?: TechKey; customLogs?: CustomLogLine[] };
+    }
   | { type: "DELETE_CARD"; id: string }
   | { type: "ADD_CONNECTION"; connection: Connection }
   | { type: "REMOVE_CONNECTION"; id: string }
@@ -60,6 +65,32 @@ function canvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
         cards: state.cards.map((c) =>
           c.id === action.id ? { ...c, title: action.title } : c
         ),
+      };
+    case "UPDATE_CARD":
+      return {
+        ...state,
+        cards: state.cards.map((c) => {
+          if (c.id !== action.id) return c;
+          const { patch } = action;
+          // Empty array is the explicit signal to clear a previous override
+          // and return the card to its tech template.
+          const nextCustomLogs =
+            patch.customLogs === undefined
+              ? c.customLogs
+              : patch.customLogs.length === 0
+                ? undefined
+                : patch.customLogs;
+          return {
+            ...c,
+            title: patch.title ?? c.title,
+            tech: patch.tech ?? c.tech,
+            customLogs: nextCustomLogs,
+            // Editing a card invalidates its prior run — reset to idle so the
+            // user re-runs and sees the new simulation.
+            runState: "idle",
+            runDurationMs: undefined,
+          };
+        }),
       };
     case "DELETE_CARD":
       return {

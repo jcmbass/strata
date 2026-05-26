@@ -1,5 +1,5 @@
 import type { Dispatch } from "react";
-import type { CanvasState, CardData, Connection } from "../types";
+import type { CanvasState, CardData, Connection, CustomLogLine, TechKey } from "../types";
 import type { Op, CanvasOpsArgs, ChatMessage, SerializedCanvasState } from "./types.gen";
 import { streamChat } from "./client";
 import { snapshot, rollback } from "./transaction";
@@ -12,6 +12,11 @@ type HarnessCanvasAction =
   | { type: "REMOVE_CONNECTION"; id: string }
   | { type: "MOVE_CARD"; id: string; position: { x: number; y: number } }
   | { type: "UPDATE_CARD_TITLE"; id: string; title: string }
+  | {
+      type: "UPDATE_CARD";
+      id: string;
+      patch: { title?: string; tech?: TechKey; customLogs?: CustomLogLine[] | undefined };
+    }
   | { type: "RESET_CANVAS"; state: CanvasState };
 
 export interface UndoCommand {
@@ -98,6 +103,24 @@ export function executeOp(op: Op, dispatch: Dispatch<HarnessCanvasAction>): bool
     case "set_label":
       dispatch({ type: "UPDATE_CARD_TITLE", id: op.id, title: op.title });
       return true;
+
+    case "update_card": {
+      // Build a patch with only the fields the agent actually provided.
+      // null fields mean "no change" — only undefined keys are skipped at the
+      // wire level, so we explicitly check for null too.
+      const patch: { title?: string; tech?: TechKey; customLogs?: CustomLogLine[] } = {};
+      if (op.title != null) patch.title = op.title;
+      if (op.tech != null) patch.tech = op.tech;
+      if (op.custom_logs != null) {
+        // Empty array = explicit clear (handled in reducer). Map to internal shape.
+        patch.customLogs = op.custom_logs.map((l) => ({
+          text: l.text,
+          kind: l.kind ?? "info",
+        }));
+      }
+      dispatch({ type: "UPDATE_CARD", id: op.id, patch });
+      return true;
+    }
 
     default:
       return false;

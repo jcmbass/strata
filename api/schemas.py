@@ -58,6 +58,28 @@ class SetLabelOp(BaseModel):
     title: str
 
 
+LogKind = Literal["cmd", "info", "dim", "success", "warn", "error"]
+
+
+class CustomLogLine(BaseModel):
+    text: str
+    kind: LogKind = "info"
+
+
+class UpdateCardOp(BaseModel):
+    """
+    General-purpose card edit. Any field omitted / null is left unchanged.
+    To clear a previously-set custom_logs override and return to the tech
+    template, pass `custom_logs: []` (empty list).
+    """
+
+    op: Literal["update_card"]
+    id: str
+    title: str | None = None
+    tech: TechKey | None = None
+    custom_logs: list[CustomLogLine] | None = None
+
+
 Op = Annotated[
     Union[
         CreateCardOp,
@@ -66,6 +88,7 @@ Op = Annotated[
         DisconnectCardsOp,
         MoveCardOp,
         SetLabelOp,
+        UpdateCardOp,
     ],
     Field(discriminator="op"),
 ]

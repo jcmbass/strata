@@ -824,3 +824,115 @@ Y el initial inline style cambia a `overflowY: "hidden"` para que el primer pain
 - `npx vitest run` → 47 passed ✅
 - `npx playwright test` → 1 passed ✅
 - Visual: confirmado por el usuario que ahora (a) el hint queda centrado correctamente cuando cmd wrappea, (b) en cards no aparece scrollbar si no hace falta, (c) en el chat input no aparece scrollbar con input vacío y aparece como pill cuando excede 120px.
+
+---
+
+## 2026-05-26 — Agent op nueva: `update_card` (edición de pasos vía agente)
+
+### Contexto
+El usuario notó que faltaba la capacidad de editar un paso existente: cambiarle el tech (ej de vite a webpack), reescribir lo que simula, o renombrarlo + cambiar tech en un solo gesto. Las ops anteriores cubrían crear (`create_card`), renombrar (`set_label`), mover (`move_card`), borrar (`delete_card`), pero no edición integral de una card existente.
+
+### Diseño del op
+
+Una sola op nueva, `update_card`, con semántica de patch:
+
+```jsonc
+{
+  "op": "update_card",
+  "id": "existing-id",
+  "title": "Optional — omit/null = no change",
+  "tech": "docker",             // optional, one of the 10 TechKey values
+  "custom_logs": [              // optional override of simulated body
+    { "text": "$ ./deploy.sh", "kind": "cmd" },
+    { "text": "deploying to staging…", "kind": "info" },
+    { "text": "✓ deployed", "kind": "success" }
+  ]
+}
+```
+
+Reglas:
+- Cualquier campo omitido o `null` → no se toca.
+- `custom_logs: [...]` (no vacío) → reemplaza el body simulado de la card.
+- `custom_logs: []` (lista vacía) → señal explícita de "borrar override, volver al template del tech".
+- Solo `id` es required; el resto es opcional.
+
+### Cambios end-to-end
+
+**Backend (Python):**
+
+- **`api/schemas.py`**:
+  - `LogKind` literal (mismos 6 valores que el frontend: cmd/info/dim/success/warn/error).
+  - `CustomLogLine` BaseModel con `text: str` + `kind: LogKind = "info"`.
+  - `UpdateCardOp` BaseModel agregado al union `Op` discriminado.
+- **`api/tools.py`**:
+  - Nueva entrada en el `oneOf` del tool schema con descripción clara de cuándo usarla, incluyendo el caso `custom_logs: []` como reset.
+  - `update_card` agregado al set `VALID_OPS`.
+- **`api/agent.py`** system prompt:
+  - Nueva línea `update_card` en el OP REFERENCE con ejemplo completo.
+  - Nueva sección "USE update_card WHEN:" con 3 ejemplos de prompts que disparan el uso del op ("use webpack instead of vite", "make tests show 200 tests passed", etc.).
+
+**Frontend (TypeScript):**
+
+- **`src/types/index.ts`**:
+  - `LogKind` y `CustomLogLine` exportados (consolidados con la copia local que tenía `cardLogs.ts`).
+  - `CardData.customLogs?: CustomLogLine[]` agregado.
+- **`src/agent/types.gen.ts`**:
+  - Mirror de `LogKind` + `CustomLogLine` + variante `update_card` en el union `Op`.
+- **`src/context/CanvasContext.tsx`**:
+  - Nueva acción `UPDATE_CARD` con `patch: { title?, tech?, customLogs? }`.
+  - Reducer: aplica el patch campo por campo, con `customLogs: []` (length 0) interpretado como "set to undefined" (clear override).
+  - **Side effect intencional del reducer**: al editar una card vía `UPDATE_CARD`, su `runState` vuelve a `idle` y se borra `runDurationMs`. Razón: si la card ya había corrido y mostraba `success ✓ 1.42s`, después de cambiar su tech esos datos son del run anterior y mentirían sobre la nueva simulación. Reset es lo correcto.
+- **`src/agent/harness.ts`**:
+  - Case `update_card` en `executeOp` que construye el patch solo con los campos no-null y los mapea al shape interno (snake_case → camelCase, `kind` default de "info" si la línea custom no lo especificó).
+- **`src/components/cards/cardLogs.ts`**:
+  - `buildLogLines(tech, customLogs?)` — si recibe `customLogs` no vacío, devuelve esas líneas mapeadas a `LogLine` con un `delayMs` uniforme (`CUSTOM_LINE_DELAY_MS = 200`); si no, fallback al template del tech.
+- **`src/components/cards/useCardRunner.ts`**:
+  - Acepta `customLogs` como nuevo parámetro y lo pasa a `buildLogLines`.
+  - Refactor menor: la lógica del schedule de timers (que estaba duplicada en `play()` y el `useEffect` del external trigger) se extrajo a `scheduleStream()`.
+  - Guard nuevo: si `buildLogLines` devuelve `[]` (no debería pasar pero defensivo), se dispara `success` con duration 0 para no colgar al orchestrator del pipeline.
+- **`src/components/cards/Card.tsx`**:
+  - Nueva lógica `previewCmd`: cuando hay `customLogs`, el cmd visible idle viene de `customLogs[0]` si esa línea es `kind: "cmd"`; si no es cmd, se muestra como preview pero sin el `$` prompt. Sin override, fallback al `getTemplate(tech).cmd` de siempre.
+  - `showPromptOverlay` deriva del kind de la primera fuente: el `$` accent solo renderea cuando esa línea es cmd. Si el agente reemplaza los logs por algo que no empieza con cmd, no inventamos un prompt que no existe.
+  - `firstRowIndents` se ajusta condicionalmente — solo indenta 14px cuando `showPromptOverlay` es true.
+
+### Tests
+
+**Python (`tests/test_schemas.py`)** — 7 tests nuevos:
+- `update_card_op_minimal` — solo `id` required, resto None
+- `update_card_op_partial_fields` — title + tech sin custom_logs
+- `update_card_op_with_custom_logs` — 3 líneas con kinds variados
+- `update_card_op_custom_logs_default_kind` — `kind` defaultea a "info"
+- `update_card_op_empty_custom_logs_means_clear` — `[]` aceptado
+- `update_card_op_rejects_unknown_tech` — Pydantic valida el enum
+- `update_card_op_rejects_unknown_log_kind` — idem para kind
+
+**TypeScript (`src/tests/harness.test.ts`)** — 5 tests nuevos:
+- update_card con solo title → patch `{title}`
+- update_card con solo tech → patch `{tech}`
+- update_card con custom_logs (incluye uno sin kind para validar default "info")
+- update_card con `custom_logs: []` → patch `{customLogs: []}` (el reducer lo trata como clear)
+- update_card con todos los campos null → patch `{}` (no-op)
+
+### Verificación
+- `npx tsc --noEmit` → 0 errores ✅
+- `.venv/bin/pytest tests/ -q` → **32 passed** (era 25) ✅
+- `npx vitest run` → **52 passed** (era 47) ✅
+- `npx playwright test` → 1 passed (18.7s) ✅
+
+### Decisiones de diseño
+
+- **Un solo op `update_card` vs varios (`set_tech`, `set_logs`, etc.)**: una sola op con campos opcionales es más expresivo y permite cambios combinados en un solo gesto del agente. Para "rename + change tech" no hay que coordinar dos ops, una basta. Costo: el schema es ligeramente más complejo pero Pydantic + JSON Schema lo manejan bien.
+- **`custom_logs: []` como clear vs `null` como clear**: usé `[]` porque `null`/omitido ya tiene el significado convencional "no change" en patches. Hacer que `null` signifique algo distinto rompería la convención. `[]` es claramente "una lista de cero elementos" — el agente puede inferir que cero elementos significa "ningún log custom, usa el default".
+- **Reset de `runState` al editar**: alternativa era preservar el estado anterior, pero entonces una card que mostraba "✓ 1.42s" después de un edit seguiría mostrando esa data del run viejo. Reset es más honesto y el usuario simplemente vuelve a darle play.
+- **`CUSTOM_LINE_DELAY_MS = 200` para las líneas custom**: en lugar de pedirle al agente que especifique timing por línea (lo cual sería ruido en el prompt y resultaría en cadencias raras), aplicamos un default uniforme. El total se escala vía `pickDuration(tech)` igual que los templates, así un override mantiene la sensación temporal del tech (docker tarda más que eslint).
+- **`previewCmd` con kind != cmd**: la primera línea del override podría no ser un cmd (ej el agente devuelve "Compilando con ajustes personalizados…" como `kind: "info"`). En ese caso mostramos esa línea como preview sin el `$` — más fiel a la intención del agente que forzar un prompt falso.
+
+### Ejemplos de uso (lo que el usuario le puede pedir al agente)
+
+| Prompt | Op resultante |
+|---|---|
+| "Renombra el segundo paso a 'Deploy to staging'" | `set_label` (sigue siendo el correcto, update_card también funcionaría) |
+| "Cambia el paso de build para que use webpack" | `update_card({ id, tech: "webpack" })` |
+| "Haz que el paso de tests muestre 200 tests passed" | `update_card({ id, custom_logs: [...con la línea de 200 tests passed...] })` |
+| "Vuelve a los logs default del paso de docker" | `update_card({ id, custom_logs: [] })` |
+| "Renombra X a Y, cambia su tech a docker y reescribe los logs" | `update_card({ id, title, tech, custom_logs })` en una sola op |

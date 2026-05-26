@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCanvasDispatch } from "../../context/CanvasContext";
-import type { RunState, TechKey } from "../../types";
+import type { CustomLogLine, RunState, TechKey } from "../../types";
 import { buildLogLines, pickDuration, type LogLine } from "./cardLogs";
 
 /**
@@ -10,6 +10,10 @@ import { buildLogLines, pickDuration, type LogLine } from "./cardLogs";
  * The streamed lines feed Card.tsx's terminal, where useLogReflow lays them
  * out with Pretext — so the cadence here is what makes the wrap behaviour
  * visible (a long log line appearing mid-run reflows the rows below it).
+ *
+ * If `customLogs` is provided (via the agent's update_card op), the runner
+ * streams those lines instead of the tech template's body. The same timing
+ * scaling applies so the total duration still lands within the tech range.
  */
 export interface UseCardRunner {
   visibleLines: LogLine[];
@@ -22,6 +26,7 @@ export function useCardRunner(
   cardId: string,
   tech: TechKey,
   runState: RunState,
+  customLogs: CustomLogLine[] | undefined,
   onComplete?: (durationMs: number) => void
 ): UseCardRunner {
   const dispatch = useCanvasDispatch();
@@ -34,23 +39,23 @@ export function useCardRunner(
     timers.current = [];
   }, []);
 
-  const reset = useCallback(() => {
-    clearTimers();
-    setVisibleLines([]);
-    dispatch({ type: "SET_CARD_RUN_STATE", id: cardId, runState: "idle" });
-  }, [cardId, dispatch, clearTimers]);
+  // Schedules the timed reveals + the completion callback. Shared between
+  // the user-initiated `play()` and the pipeline-runner external trigger.
+  const scheduleStream = useCallback(() => {
+    const lines = buildLogLines(tech, customLogs);
+    if (lines.length === 0) {
+      // Defensive: shouldn't happen, but if it does, jump straight to success
+      // so the pipeline runner doesn't hang waiting for this card.
+      dispatch({ type: "SET_CARD_RUN_STATE", id: cardId, runState: "success", durationMs: 0 });
+      onComplete?.(0);
+      return;
+    }
 
-  const play = useCallback(() => {
-    clearTimers();
-    setVisibleLines([]);
-    startRef.current = performance.now();
-    dispatch({ type: "SET_CARD_RUN_STATE", id: cardId, runState: "running" });
-
-    const lines = buildLogLines(tech);
     const targetTotal = pickDuration(tech, cardId);
     const naturalTotal = lines.reduce((s, l) => s + l.delayMs, 0);
-    const scale = targetTotal / naturalTotal;
+    const scale = naturalTotal > 0 ? targetTotal / naturalTotal : 1;
 
+    startRef.current = performance.now();
     let cumulative = 0;
     for (let i = 0; i < lines.length; i++) {
       cumulative += lines[i].delayMs * scale;
@@ -60,14 +65,26 @@ export function useCardRunner(
       }, at);
       timers.current.push(id);
     }
-
     const doneId = window.setTimeout(() => {
       const ms = Math.round(performance.now() - startRef.current);
       dispatch({ type: "SET_CARD_RUN_STATE", id: cardId, runState: "success", durationMs: ms });
       onComplete?.(ms);
     }, cumulative + 80);
     timers.current.push(doneId);
-  }, [cardId, tech, dispatch, clearTimers, onComplete]);
+  }, [cardId, tech, customLogs, dispatch, onComplete]);
+
+  const reset = useCallback(() => {
+    clearTimers();
+    setVisibleLines([]);
+    dispatch({ type: "SET_CARD_RUN_STATE", id: cardId, runState: "idle" });
+  }, [cardId, dispatch, clearTimers]);
+
+  const play = useCallback(() => {
+    clearTimers();
+    setVisibleLines([]);
+    dispatch({ type: "SET_CARD_RUN_STATE", id: cardId, runState: "running" });
+    scheduleStream();
+  }, [clearTimers, cardId, dispatch, scheduleStream]);
 
   // External run triggers (pipeline orchestrator) flip runState to "running"
   // without going through play() — kick the simulation in that case.
@@ -75,34 +92,13 @@ export function useCardRunner(
   useEffect(() => {
     if (lastSeenRunState.current === runState) return;
     if (runState === "running" && visibleLines.length === 0) {
-      // Same simulation as play() but without re-dispatching "running"
-      const lines = buildLogLines(tech);
-      const targetTotal = pickDuration(tech, cardId);
-      const naturalTotal = lines.reduce((s, l) => s + l.delayMs, 0);
-      const scale = targetTotal / naturalTotal;
-
-      startRef.current = performance.now();
-      let cumulative = 0;
-      for (let i = 0; i < lines.length; i++) {
-        cumulative += lines[i].delayMs * scale;
-        const at = cumulative;
-        const id = window.setTimeout(() => {
-          setVisibleLines((prev) => [...prev, lines[i]]);
-        }, at);
-        timers.current.push(id);
-      }
-      const doneId = window.setTimeout(() => {
-        const ms = Math.round(performance.now() - startRef.current);
-        dispatch({ type: "SET_CARD_RUN_STATE", id: cardId, runState: "success", durationMs: ms });
-        onComplete?.(ms);
-      }, cumulative + 80);
-      timers.current.push(doneId);
+      scheduleStream();
     } else if (runState === "idle") {
       clearTimers();
       setVisibleLines([]);
     }
     lastSeenRunState.current = runState;
-  }, [runState, tech, cardId, dispatch, clearTimers, visibleLines.length, onComplete]);
+  }, [runState, scheduleStream, clearTimers, visibleLines.length]);
 
   useEffect(() => () => clearTimers(), [clearTimers]);
 

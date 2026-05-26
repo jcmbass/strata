@@ -113,6 +113,14 @@ OP REFERENCE:
   connect_cards: {{ "op": "connect_cards","from_id": "s{ts}-1", "to_id": "s{ts}-2" }}
   move_card    : {{ "op": "move_card",    "id": "s{ts}-1", "x": 340, "y": 200 }}
   set_label    : {{ "op": "set_label",    "id": "s{ts}-1", "title": "New Name" }}
+  update_card  : {{ "op": "update_card",  "id": "existing-id", "title": "Renamed", "tech": "docker", "custom_logs": [{{"text": "$ ./deploy.sh", "kind": "cmd"}}, {{"text": "deploying to staging…", "kind": "info"}}, {{"text": "✓ deployed", "kind": "success"}}] }}
+
+USE update_card WHEN:
+  - User asks to change the tech of an existing stage ("use webpack instead of vite")
+  - User asks to rewrite/customize the simulated output of a stage ("make tests show 200 tests passed")
+  - User asks to rename + change tech in one go
+  All fields except `id` are optional. Omitted fields stay unchanged.
+  Pass `custom_logs: []` (empty array) to clear an override and revert to the tech default.
 
 TECH OPTIONS (set the "tech" field on create_card for richer logs + icon):
   github       — git checkout / clone / pull

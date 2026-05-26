@@ -112,7 +112,7 @@ export const Card = memo(function Card({ card }: CardProps) {
   const techMeta = TECH_META[tech];
   const runState = card.runState ?? "idle";
   const isQueued = runState === "idle" && queuedCardIds.includes(id);
-  const { visibleLines, play } = useCardRunner(id, tech, runState);
+  const { visibleLines, play } = useCardRunner(id, tech, runState, card.customLogs);
 
   const dragStartPos = useRef(position);
 
@@ -182,16 +182,43 @@ export const Card = memo(function Card({ card }: CardProps) {
     [play]
   );
 
-  // Combine the always-visible $ command with the streamed body lines and
-  // run them through Pretext's grapheme-aware wrap so the whole terminal
-  // reflows when the user resizes the card. Source line 0 is the cmd; the
-  // first physical row gets indented by PROMPT_INDENT so the `$` overlay
-  // doesn't collide with the text.
-  const cmdText = getTemplate(tech).cmd;
+  // Compose the source lines the terminal should display. Logic:
+  //  - Idle state: show only the cmd-preview line (so the user knows what
+  //    will run) — derived from the agent override if any, otherwise from
+  //    the tech template.
+  //  - Running / success: show whatever the runner has streamed so far.
+  //
+  // The cmd-preview line is taken from card.customLogs[0] when the agent
+  // gave us an override AND that line is kind="cmd"; otherwise we fall back
+  // to the tech template's cmd. If customLogs has no cmd-kind first line
+  // (the agent didn't include one), we suppress the `$` prompt entirely so
+  // we don't fake a prompt the agent didn't author.
+  const tplCmdText = getTemplate(tech).cmd;
+  const previewCmd = useMemo<SourceLogLine<LogLine["kind"]> | null>(() => {
+    const override = card.customLogs?.[0];
+    if (override) {
+      if (override.kind === "cmd") return { text: override.text, kind: "cmd" };
+      // Custom logs that don't start with a cmd line — preview the first
+      // line as-is (no `$` prompt) so the user still sees something.
+      return { text: override.text, kind: override.kind };
+    }
+    return { text: tplCmdText, kind: "cmd" };
+  }, [card.customLogs, tplCmdText]);
+
   const logSource = useMemo<SourceLogLine<LogLine["kind"]>[]>(() => {
-    const cmd: SourceLogLine<LogLine["kind"]> = { text: cmdText, kind: "cmd" };
-    return [cmd, ...visibleLines.slice(1).map((l) => ({ text: l.text, kind: l.kind }))];
-  }, [cmdText, visibleLines]);
+    if (visibleLines.length === 0) {
+      return previewCmd ? [previewCmd] : [];
+    }
+    return visibleLines.map((l) => ({ text: l.text, kind: l.kind }));
+  }, [previewCmd, visibleLines]);
+
+  // Only indent the first row if its source line is kind="cmd" (the `$`
+  // overlay only renders in that case).
+  const showPromptOverlay = logSource[0]?.kind === "cmd";
+  const firstRowIndents = useMemo(
+    () => (showPromptOverlay ? [PROMPT_INDENT] : []),
+    [showPromptOverlay]
+  );
 
   const terminalBodyWidth = Math.max(60, size.width - TERMINAL_PADDING * 2);
   const { rows, totalHeight: reflowHeight } = useLogReflow(
@@ -199,7 +226,7 @@ export const Card = memo(function Card({ card }: CardProps) {
     TERMINAL_FONT,
     terminalBodyWidth,
     TERMINAL_LINE_HEIGHT,
-    { firstRowIndents: [PROMPT_INDENT] }
+    { firstRowIndents }
   );
 
   // Auto-scroll terminal to bottom when new lines arrive
@@ -269,15 +296,17 @@ export const Card = memo(function Card({ card }: CardProps) {
         }}
       >
         <div className="relative" style={{ height: Math.max(reflowHeight, TERMINAL_LINE_HEIGHT) }}>
-          {/* Accent `$` prompt — kept as a separate overlay so its colour
-              survives the wrap; the cmd row is indented to leave room for it. */}
-          <span
-            className="absolute text-accent select-none"
-            style={{ left: 0, top: 0, height: TERMINAL_LINE_HEIGHT, lineHeight: `${TERMINAL_LINE_HEIGHT}px` }}
-            aria-hidden
-          >
-            $
-          </span>
+          {/* Accent `$` prompt overlay — only when the first source line is a
+              cmd. The cmd row is indented by PROMPT_INDENT to leave room. */}
+          {showPromptOverlay && (
+            <span
+              className="absolute text-accent select-none"
+              style={{ left: 0, top: 0, height: TERMINAL_LINE_HEIGHT, lineHeight: `${TERMINAL_LINE_HEIGHT}px` }}
+              aria-hidden
+            >
+              $
+            </span>
+          )}
 
           {rows.map((row, i) => (
             <div

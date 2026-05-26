@@ -1,6 +1,6 @@
-import type { TechKey } from "../../types";
+import type { CustomLogLine, LogKind, TechKey } from "../../types";
 
-export type LogKind = "cmd" | "info" | "dim" | "success" | "warn" | "error";
+export type { LogKind };
 
 export interface LogLine {
   text: string;
@@ -8,6 +8,9 @@ export interface LogLine {
   /** Milliseconds to wait before showing this line (from previous line). */
   delayMs: number;
 }
+
+/** Default pacing used for custom_logs that come from the agent (no delayMs). */
+const CUSTOM_LINE_DELAY_MS = 200;
 
 interface Template {
   cmd: string;
@@ -217,8 +220,23 @@ export function getTemplate(tech: TechKey): Template {
   return TEMPLATES[tech] ?? TEMPLATES.terminal;
 }
 
-/** Build the full ordered log lines for a tech (cmd line first, then body). */
-export function buildLogLines(tech: TechKey): LogLine[] {
+/**
+ * Build the full ordered log lines for a card.
+ *
+ * If `customLogs` is provided and non-empty, the agent has overridden the
+ * stage's output — we honour those lines verbatim (with a uniform cadence
+ * so the user doesn't have to spec timing).
+ *
+ * Otherwise we fall back to the tech template (cmd + body).
+ */
+export function buildLogLines(tech: TechKey, customLogs?: CustomLogLine[]): LogLine[] {
+  if (customLogs && customLogs.length > 0) {
+    return customLogs.map((line) => ({
+      text: line.text,
+      kind: line.kind,
+      delayMs: CUSTOM_LINE_DELAY_MS,
+    }));
+  }
   const t = getTemplate(tech);
   return [{ text: t.cmd, kind: "cmd", delayMs: 60 }, ...t.body];
 }

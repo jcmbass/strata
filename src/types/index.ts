@@ -22,6 +22,13 @@ export type TechKey =
 
 export type RunState = "idle" | "running" | "success" | "failed";
 
+export type LogKind = "cmd" | "info" | "dim" | "success" | "warn" | "error";
+
+export interface CustomLogLine {
+  text: string;
+  kind: LogKind;
+}
+
 export interface CardData {
   id: string;
   position: Position;
@@ -31,6 +38,9 @@ export interface CardData {
   tech?: TechKey;
   runState?: RunState;
   runDurationMs?: number;
+  /** Per-card override of the simulated log body. When set, the runner uses
+   *  these lines instead of the default tech template. */
+  customLogs?: CustomLogLine[];
 }
 
 export interface Connection {

@@ -170,6 +170,76 @@ describe("executeOp", () => {
       title: "Renamed",
     });
   });
+
+  it("update_card with title only → UPDATE_CARD patch", () => {
+    const dispatch = vi.fn();
+    executeOp({ op: "update_card", id: "c1", title: "Renamed" }, dispatch);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "UPDATE_CARD",
+      id: "c1",
+      patch: { title: "Renamed" },
+    });
+  });
+
+  it("update_card with tech change → UPDATE_CARD patch", () => {
+    const dispatch = vi.fn();
+    executeOp({ op: "update_card", id: "c1", tech: "docker" }, dispatch);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "UPDATE_CARD",
+      id: "c1",
+      patch: { tech: "docker" },
+    });
+  });
+
+  it("update_card with custom_logs maps to internal CustomLogLine[]", () => {
+    const dispatch = vi.fn();
+    executeOp(
+      {
+        op: "update_card",
+        id: "c1",
+        custom_logs: [
+          { text: "$ deploy.sh", kind: "cmd" },
+          { text: "deploying…" }, // omit kind — should default to "info"
+          { text: "✓ done", kind: "success" },
+        ],
+      },
+      dispatch
+    );
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "UPDATE_CARD",
+      id: "c1",
+      patch: {
+        customLogs: [
+          { text: "$ deploy.sh", kind: "cmd" },
+          { text: "deploying…", kind: "info" },
+          { text: "✓ done", kind: "success" },
+        ],
+      },
+    });
+  });
+
+  it("update_card with custom_logs: [] passes through (reducer treats it as clear)", () => {
+    const dispatch = vi.fn();
+    executeOp({ op: "update_card", id: "c1", custom_logs: [] }, dispatch);
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "UPDATE_CARD",
+      id: "c1",
+      patch: { customLogs: [] },
+    });
+  });
+
+  it("update_card ignores null fields (no-change semantics)", () => {
+    const dispatch = vi.fn();
+    executeOp(
+      { op: "update_card", id: "c1", title: null, tech: null, custom_logs: null },
+      dispatch
+    );
+    expect(dispatch).toHaveBeenCalledWith({
+      type: "UPDATE_CARD",
+      id: "c1",
+      patch: {},
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
