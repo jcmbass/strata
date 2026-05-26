@@ -450,3 +450,77 @@ Las interacciones existentes (card-appear, log-line-in, cursor-blink) eran sóli
 - `npx vitest run` → 43 passed ✅
 - `.venv/bin/pytest tests/ -q` → 25 passed ✅
 - Verificación manual pendiente del usuario: focus rings al tabular, draw-in al crear conexión, queued pulse al darle "Run pipeline" sobre un grafo con waves.
+
+---
+
+## 2026-05-26 — Día 6 Bloque A: command palette (cmdk)
+
+### Contexto
+La UI tenía dos formas de actuar: mouse + chat. Sumar un command palette al estilo Linear/Raycast da un tercer eje (teclado puro) y, sobre todo, hace evidente para un reviewer que el producto se piensa como herramienta de developer. cmdk era la elección obvia: 12kb, sin styling impuesto, accesible por default, mismo paquete que usa Vercel y compañía.
+
+### Refactors previos para que el palette y la UI compartan estado
+
+El palette necesita disparar exactamente las mismas acciones que los botones existentes — sin esos refactors habría dos fuentes de verdad. Dos contextos nuevos:
+
+**`src/agent/AgentProvider.tsx`** — wrapper alrededor de `useAgent()`. Antes el hook se instanciaba dentro de `ActivityLog`; ahora el provider vive en `App.tsx` y expone `status`, `log`, `submit`, `abort`, `clearLog`, más un `inputRef` mutable. `ActivityLog` consume del context y asigna su textarea ref al `inputRef.current` durante `useEffect`, lo cual permite al palette enfocarlo desde un comando "Focus chat input" sin acoplarse al árbol DOM.
+
+**`src/components/canvas/PipelineRunnerContext.tsx`** — extrae `buildRunWaves` + `runAll` + `reset` + `isRunning` que vivían inline en `PipelineControls`. Ahora el orquestador es único: `PipelineControls` consume `usePipelineRunner()` y el palette consume el mismo context. Disparar "Run pipeline" desde el palette deja `PipelineControls.isRunning` en `true` consistentemente.
+
+### Nuevos archivos
+
+**`src/components/palette/commands.ts`** — registry pura, sin React:
+- `PaletteCommand` interface: `{ id, label, group, hint?, disabled?, keywords?, accent?, run }`.
+- `CommandGroup` union: `stages | pipeline | agent | tech`.
+- `buildCommands(args)` toma handlers tipados (`addCard`, `startConnecting`, `deleteCard`, `runPipeline`, etc.) + flags (`hasSelection`, `hasCards`, `agentStatus`) y devuelve la lista completa. Los comandos de "Quick create" (1 por tech) se generan iterando `TECH_META` con `defaultTitleFor(tech)` (ej `vite` → "Build App", `docker` → "Build Image").
+- Decoupling explícito: la registry no importa de los contexts, solo recibe funciones. Esto la mantiene testeable y movible.
+
+**`src/components/palette/CommandPalette.tsx`** — UI:
+- Hook propio dentro del componente: `useEffect` con `window.addEventListener("keydown")` que captura `Ctrl/Cmd+K` (toggle) y `Escape` (close). Cleanup correcto en unmount, dependency `[open]` para re-leer el closure.
+- `useMemo` arma `commands` con `buildCommands(...)` consumiendo `useCanvasState`, `useCanvasDispatch`, `useAgentContext`, `usePipelineRunner`. Re-render barato porque el componente solo monta cuando `open`.
+- `useMemo` agrupa `commands` por `group` y la lista renderea en orden fijo: `stages → pipeline → agent → tech`.
+- Estructura cmdk: `<Command>` raíz, `<Command.Input>`, `<Command.List>` con `<Command.Empty>` y N `<Command.Group>`. Cada `<Command.Item>` tiene `value` compuesto por label + keywords concatenados → cmdk fuzzy-matches ambos.
+- Estética: modal centrado a 18vh del top, ancho `min(560px,92vw)`, backdrop con `bg-black/40` + `backdrop-blur-sm`, `palette-in` fade keyframe en 120ms.
+- Footer con hints: `↑↓ navigate · ↵ run · ⌘K/Ctrl K`.
+- Items disabled (ej `Run pipeline` sin cards, `Stop agent` sin agente running) se muestran tenues con `data-[disabled=true]:opacity-40` — visible para el usuario que existe pero no aplica ahora mismo.
+
+### Otros cambios
+
+**`src/App.tsx`** — nueva jerarquía: `UndoRedoProvider > CanvasProvider > [KeyboardShortcuts, PipelineRunnerProvider > AgentProvider > main]`. PipelineRunner adentro de Canvas porque consume `useCanvasState/Dispatch`, Agent adentro de PipelineRunner solo por orden de dependencia (Agent no usa runner, pero el resto del árbol sí).
+
+**`src/components/canvas/PipelineControls.tsx`** — reducido a ~30 líneas: solo render + consumo de `usePipelineRunner()`. Toda la lógica de waves vive ahora en `PipelineRunnerContext.tsx`.
+
+**`src/components/activity/ActivityLog.tsx`** — `useAgent()` reemplazado por `useAgentContext()`. `useEffect` asigna `inputRef.current = textareaRef.current` y limpia en unmount.
+
+**`src/index.css`** — `@keyframes palette-in` + `.animate-fade-in` para el backdrop.
+
+**`package.json`** — `+ cmdk@1.1.1` (única dep nueva).
+
+### Comandos disponibles (16 totales)
+
+| Grupo | Comando | Hint | Enable |
+|---|---|---|---|
+| Stages | Add stage | A | siempre |
+| Stages | Start connecting from selected | C | con selección |
+| Stages | Delete selected stage | Del | con selección |
+| Pipeline | Run pipeline | R | con cards, no running |
+| Pipeline | Reset all stages | ⇧R | con cards |
+| Pipeline | Reset zoom & pan | 0 | siempre |
+| Agent | Focus chat input | / | siempre |
+| Agent | Clear chat history | — | siempre |
+| Agent | Stop agent | Esc | agent running |
+| Quick create | Create {GitHub/npm/Vite/webpack/Vitest/ESLint/Docker/Kubernetes/Prometheus/Shell} stage | — | siempre (10 entries) |
+
+### Decisiones de diseño
+
+- **Registry pura vs componente con commands inline**: la registry separada permite refactorear cmdk a cualquier otra UI (Radix Command, custom modal) sin tocar la lógica. También facilita testeo (test que asserta "Run pipeline está disabled cuando cards.length === 0").
+- **`keywords` array en cada comando**: cmdk búsqueda por defecto solo matchea label. Sumando keywords (`["execute", "play", "start", "all"]` en "Run pipeline") el usuario puede tipear "play" y encontrar el comando aunque el label sea "Run pipeline".
+- **Tech commands como grupo separado "Quick create"**: visualmente al final, accent dot del color del tech. Cuando el usuario tipea "docker" o "k8s" el palette automáticamente prioriza ese grupo. Para crear un Vite stage: Ctrl+K → "vite" → Enter — 3 keystrokes.
+- **Disabled visible vs hidden**: comandos no aplicables (`Delete` sin selección, `Stop agent` sin agente running) aparecen tenues pero presentes. Razón: enseñan al usuario qué existe en el producto sin que tenga que descubrirlo de la nada. Comparable a "ghost" entries en menús de macOS.
+- **`requestAnimationFrame` para `Focus chat input`**: el `close()` ocurre sincrónicamente, pero React necesita un tick para desmontar el modal y devolver el focus management. Sin el rAF el focus se reasigna al body. Con rAF entra en el textarea correctamente.
+- **`PipelineRunnerProvider` antes de `AgentProvider`**: no hay dependencia real entre ambos, pero pongo PipelineRunner primero para sugerir su lifecycle es más "core" del canvas. Si en el futuro el agente quiere disparar `runPipeline` (ej "después de crear las cards, córrelas"), está bien posicionado.
+
+### Verificación
+- `npx tsc --noEmit` → 0 errores ✅
+- `npx vitest run` → 43 passed ✅
+- `npx vite build` → 344kb js (109kb gzip), 30kb css (6kb gzip), 448ms ✅
+- Bundle: cmdk agrega ~12kb gzip — aceptable para lo que aporta UX-wise.

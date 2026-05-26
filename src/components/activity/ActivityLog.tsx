@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
-import { useAgent } from "../../agent/useAgent";
+import { useAgentContext } from "../../agent/AgentProvider";
 import type { AgentLogEntry, AgentStatus } from "../../agent/useAgent";
 
 // ---------------------------------------------------------------------------
@@ -226,7 +226,15 @@ export function ActivityLog() {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
-  const { status, log, submit, abort } = useAgent();
+  const { status, log, submit, abort, inputRef } = useAgentContext();
+
+  // Expose the textarea to the agent context so the command palette can focus it.
+  useEffect(() => {
+    inputRef.current = textareaRef.current;
+    return () => {
+      if (inputRef.current === textareaRef.current) inputRef.current = null;
+    };
+  }, [inputRef]);
 
   // Auto-scroll to bottom when log updates
   useEffect(() => {
