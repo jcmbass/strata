@@ -590,3 +590,84 @@ Running 1 test using 1 worker
 - **Bloque C** (Playwright E2E): ✅
 - **Tests totales**: 43 TS unit + 25 Python unit + 1 Playwright E2E = 69 tests, todos verdes.
 - **Bundle**: 344kb JS / 30kb CSS (uncompressed); 109kb / 6kb gzipped.
+
+---
+
+## 2026-05-26 — Pipeline cards: Pretext-driven log reflow + retiro del TextReflowCard legacy
+
+### Contexto
+El `TextReflowCard` (drag-an-orb-y-el-texto-se-acomoda) era una demo aislada de Pretext que se renderizaba en el canvas vacío. Funcionaba pero desentonaba con el resto: estaba ahí como "showcase técnico" sin participar del producto. Mientras tanto, las pipeline cards usaban Pretext SOLO para el `$ command` (vía `useRichText`), y las log lines del terminal se renderizaban con `truncate` — si la card se hacía angosta, el texto se cortaba con `...` en lugar de wrappear. El usuario notó la inconsistencia: "el texto en el card no reacciona al size del card".
+
+Esta entrada documenta el reemplazo: integrar el mismo principio del demo (Pretext recalculando layout dinámicamente sin sobrecargar el DOM) directamente en las cards productivas, y eliminar la demo separada.
+
+### Nuevo: `src/pretext/useLogReflow.ts`
+
+Hook + función pura `reflowLogLines<K extends string>(lines, font, width, lineHeight, options?)` que:
+
+- Usa la misma API de Pretext que `useTextReflow` (`prepareWithSegments` + `layoutNextLine`) pero optimizada para el caso "N source lines secuenciales, cada una puede wrappear a M physical rows, preservando un `kind` tagger por línea para colorización".
+- Devuelve `{ rows: ReflowedRow<K>[], totalHeight: number }` — cada row tiene `x, y, width, text, kind, sourceIndex, isFirstRow`. `isFirstRow` permite identificar la primera fila visual de cada fuente (útil para prefijos como el `$` del prompt).
+- Acepta `options.firstRowIndents: number[]` para indentar la primera physical row de source lines específicas. La card usa `[14]` para reservar 14px de la primera fila del cmd para el `$` accent overlay.
+- Manejo defensivo: si Pretext falla en `prepareWithSegments` (font no cargada, edge case), emite la línea como una single row sin wrap — el usuario sigue viendo el texto aunque no esté laid out óptimamente.
+- Re-exportado desde `src/pretext/index.ts` junto con los tipos `SourceLogLine`, `ReflowedRow`, `ReflowOptions`.
+
+### Cambios en `Card.tsx`
+
+**Antes:**
+- `useRichText(cmdSpec, ...)` para reflowear sólo el `$ command`.
+- `visibleLines.slice(1).map(...)` rendereaba cada log line como `<div class="truncate">` — texto largo cortado.
+
+**Después:**
+- Combina cmd + visibleLines en un solo `logSource: SourceLogLine[]`.
+- Un único `useLogReflow(logSource, TERMINAL_FONT, terminalBodyWidth, TERMINAL_LINE_HEIGHT, { firstRowIndents: [PROMPT_INDENT] })` produce las rows finales.
+- Render del terminal body es ahora absoluto: contenedor `position: relative` con `height: totalHeight`, cada row absolute-positioned por `(row.x, row.y, row.width)`.
+- El `$` accent queda como overlay independiente en `(0, 0)`. La primera physical row del cmd parte en `x=14` gracias a `firstRowIndents`, así no se solapa.
+- La animación `log-line-in` se aplica sólo a la primera physical row de source lines distintas al cmd (`sourceIndex > 0 && isFirstRow`) para no re-disparar la animación cuando la wrap line cae bajo la primera.
+- Auto-scroll del terminal ahora se dispara por `reflowHeight` (cambia tanto al streamear líneas nuevas como al wrappear por resize).
+
+**Constantes nuevas en Card.tsx:**
+- `TERMINAL_FONT = '11px ui-monospace, Consolas, "Liberation Mono", monospace'` — Pretext necesita un font string compatible con Canvas 2D API para `prepareWithSegments`.
+- `PROMPT_INDENT = 14` — ancho reservado para el `$ ` (un char monospace + espacio en 11px ≈ 14px).
+
+### Eliminado
+
+- **`src/components/text-reflow/TextReflowCard.tsx`** — borrado.
+- **`src/components/text-reflow/`** carpeta — borrada.
+- **`src/components/canvas/DrawboardCanvas.tsx`**: removidas `useState showReflow`, import + mount de `TextReflowCard`. El empty state ahora muestra siempre el hint "Right-click to add a stage, or describe a pipeline in the chat →".
+
+### Lo que se mantiene
+
+- **`src/pretext/useTextReflow.ts`** y **`src/tests/useTextReflow.test.ts`**: el hook con soporte de obstáculos (circle bounds) queda en la librería. Está tested, es independiente, y representa la capacidad técnica más avanzada de Pretext en este proyecto. Es código de librería viable para reutilizar — solo perdimos su único consumer (el demo card).
+
+### Tests
+
+**Nuevo: `src/tests/useLogReflow.test.ts`** — 4 tests sobre la función pura:
+- Empty result para width 0.
+- Empty result para input vacío.
+- Source line vacía aún ocupa una row de altura vertical.
+- `firstRowIndents` se aplica correctamente solo a la primera physical row del source index correspondiente.
+
+**Mock setup actualizado:** `src/tests/setup.ts` agrega `layoutNextLine: vi.fn(() => null)` al mock de `@chenglou/pretext`. Sin esto el componente Card crashea en cualquier render porque el reflow llama a `layoutNextLine` y recibe `undefined` del mock parcial.
+
+### Verificación
+
+```bash
+$ npx tsc --noEmit
+→ 0 errores ✅
+
+$ npx vitest run
+→ 47 passed (era 43) ✅
+
+$ .venv/bin/pytest tests/ -q
+→ 25 passed ✅
+
+$ npx playwright test
+→ ✓ agent creates pipeline and run-all turns every stage green (11.0s) ✅
+```
+
+### Decisiones de diseño
+
+- **Hook nuevo vs extender `useTextReflow`**: opté por nuevo. `useTextReflow` está acoplado a obstáculos (carve-text-line-slots), una abstracción cara para el caso simple "wrap secuencial". Componerlos en uno requería complicarlo con `obstacles: []` defaults + el `firstRowIndents`. Separar mantiene cada hook simple y enseñable.
+- **`firstRowIndents` como array indexado**: alternativa sería un map o callback. El array es la representación más densa: indexar por source line, sparse implícitamente (acceso a `arr[i] ?? 0`). Más legible en sitios de llamada (`{ firstRowIndents: [14] }` vs `{ getIndent: (i) => i === 0 ? 14 : 0 }`).
+- **`$` como overlay vs incluir en el texto del cmd**: incluido sería más simple pero perdés el accent color. El usuario aprecia detalles visuales, mantengo el overlay. Trade-off: 1 LOC más + 1 useState de offset implícito = vale.
+- **Absolute positioning del terminal**: la alternativa era CSS `flex-wrap` o el comportamiento natural del texto. Pretext requiere absolute para preservar su layout. Como bonus, hace el container scroll automáticamente cuando `totalHeight > terminalHeight`, sin trabajo extra.
+- **Mantengo `useTextReflow` en src/pretext/**: dudé por un momento si borrarlo también (es dead code post-removal). Lo dejé porque (a) tiene tests independientes que cubren la lógica de obstacle carving, (b) es código de librería de calidad demo-able, (c) el usuario fue específico — "el card legado" — no la implementación.

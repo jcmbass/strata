@@ -5,3 +5,5 @@ export { useTextReflow } from "./useTextReflow";
 export type { PositionedLine, CircleObstacle } from "./useTextReflow";
 export { useRichText } from "./useRichText";
 export type { RichTextFragment, RichTextLine } from "./useRichText";
+export { useLogReflow, reflowLogLines } from "./useLogReflow";
+export type { ReflowedRow, SourceLogLine, ReflowOptions } from "./useLogReflow";

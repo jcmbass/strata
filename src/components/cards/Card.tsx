@@ -4,7 +4,7 @@ import { useDrag } from "../../hooks/useDrag";
 import { useResize } from "../../hooks/useResize";
 import { useCanvasDispatch, useCanvasState } from "../../context/CanvasContext";
 import { generateId } from "../../utils/id";
-import { useRichText } from "../../pretext";
+import { useLogReflow, type SourceLogLine } from "../../pretext";
 import { TechIcon } from "./TechIcon";
 import { TECH_META, detectTech } from "./cardTech";
 import { getTemplate, type LogLine } from "./cardLogs";
@@ -19,6 +19,10 @@ const FOOTER_HEIGHT = 28;
 const TERMINAL_PADDING = 12;
 const TERMINAL_LINE_HEIGHT = 16;
 const MIN_TERMINAL_HEIGHT = 80;
+const TERMINAL_FONT = '11px ui-monospace, Consolas, "Liberation Mono", monospace';
+// Width reserved for the accent `$` prompt + its trailing space on the cmd line.
+// Hard-coded because the prompt glyph is always 1 char at 11px monospace.
+const PROMPT_INDENT = 14;
 
 function kindToClass(kind: LogLine["kind"]): string {
   switch (kind) {
@@ -178,18 +182,31 @@ export const Card = memo(function Card({ card }: CardProps) {
     [play]
   );
 
-  // Pretext reflow the command line — long titles like "docker build -t ..."
-  // can exceed card width; useRichText keeps them readable.
+  // Combine the always-visible $ command with the streamed body lines and
+  // run them through Pretext's grapheme-aware wrap so the whole terminal
+  // reflows when the user resizes the card. Source line 0 is the cmd; the
+  // first physical row gets indented by PROMPT_INDENT so the `$` overlay
+  // doesn't collide with the text.
   const cmdText = getTemplate(tech).cmd;
-  const cmdSpec = useMemo(() => [{ kind: "code" as const, text: cmdText }], [cmdText]);
+  const logSource = useMemo<SourceLogLine<LogLine["kind"]>[]>(() => {
+    const cmd: SourceLogLine<LogLine["kind"]> = { text: cmdText, kind: "cmd" };
+    return [cmd, ...visibleLines.slice(1).map((l) => ({ text: l.text, kind: l.kind }))];
+  }, [cmdText, visibleLines]);
+
   const terminalBodyWidth = Math.max(60, size.width - TERMINAL_PADDING * 2);
-  const { lines: cmdLines } = useRichText(cmdSpec, terminalBodyWidth, TERMINAL_LINE_HEIGHT);
+  const { rows, totalHeight: reflowHeight } = useLogReflow(
+    logSource,
+    TERMINAL_FONT,
+    terminalBodyWidth,
+    TERMINAL_LINE_HEIGHT,
+    { firstRowIndents: [PROMPT_INDENT] }
+  );
 
   // Auto-scroll terminal to bottom when new lines arrive
   const terminalRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (terminalRef.current) terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
-  }, [visibleLines.length]);
+  }, [reflowHeight]);
 
   const terminalHeight = Math.max(MIN_TERMINAL_HEIGHT, size.height - HEADER_HEIGHT - FOOTER_HEIGHT);
   const durationLabel =
@@ -241,44 +258,50 @@ export const Card = memo(function Card({ card }: CardProps) {
         <StatusGlyph state={runState} color={techMeta.color} onPlay={handlePlay} />
       </div>
 
-      {/* Terminal body */}
+      {/* Terminal body — absolutely positioned rows so Pretext owns the layout */}
       <div
         ref={terminalRef}
-        className="font-mono text-[11px] leading-[16px] overflow-y-auto select-text"
+        className="font-mono text-[11px] leading-[16px] overflow-y-auto select-text relative"
         style={{
           height: terminalHeight,
           padding: TERMINAL_PADDING,
           background: "rgba(8, 10, 14, 0.55)",
         }}
       >
-        {/* Command prompt (always visible — sets context for the stage) */}
-        <div className="flex flex-col">
-          {cmdLines.map((line, i) => (
-            <div key={`cmd-${i}`} className="flex" style={{ whiteSpace: "nowrap", overflow: "hidden" }}>
-              {i === 0 && <span className="text-accent mr-1.5 flex-shrink-0">$</span>}
-              {line.fragments.map((frag, j) => (
-                <span key={j} className="text-text-secondary">
-                  {frag.text}
-                </span>
-              ))}
+        <div className="relative" style={{ height: Math.max(reflowHeight, TERMINAL_LINE_HEIGHT) }}>
+          {/* Accent `$` prompt — kept as a separate overlay so its colour
+              survives the wrap; the cmd row is indented to leave room for it. */}
+          <span
+            className="absolute text-accent select-none"
+            style={{ left: 0, top: 0, height: TERMINAL_LINE_HEIGHT, lineHeight: `${TERMINAL_LINE_HEIGHT}px` }}
+            aria-hidden
+          >
+            $
+          </span>
+
+          {rows.map((row, i) => (
+            <div
+              key={`row-${row.sourceIndex}-${i}`}
+              className={`absolute ${kindToClass(row.kind)}`}
+              style={{
+                left: row.x,
+                top: row.y,
+                width: row.width,
+                height: TERMINAL_LINE_HEIGHT,
+                lineHeight: `${TERMINAL_LINE_HEIGHT}px`,
+                whiteSpace: "nowrap",
+                animation: row.sourceIndex > 0 && row.isFirstRow
+                  ? "log-line-in 180ms ease-out both"
+                  : undefined,
+              }}
+            >
+              {row.text}
             </div>
           ))}
         </div>
 
-        {/* Streamed log lines */}
-        {visibleLines.slice(1).map((line, i) => (
-          <div
-            key={`log-${i}`}
-            className={`${kindToClass(line.kind)} truncate`}
-            style={{ animation: "log-line-in 180ms ease-out both" }}
-            title={line.text}
-          >
-            {line.text}
-          </div>
-        ))}
-
         {runState === "idle" && visibleLines.length === 0 && (
-          <div className="text-text-muted opacity-60 mt-1 italic" style={{ fontSize: 10 }}>
+          <div className="text-text-muted opacity-60 mt-1 italic absolute" style={{ fontSize: 10, top: TERMINAL_LINE_HEIGHT + 4, left: 0 }}>
             press ▶ to simulate this step
           </div>
         )}

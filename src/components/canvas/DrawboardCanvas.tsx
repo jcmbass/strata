@@ -1,15 +1,12 @@
-import { useState } from "react";
 import { useCanvasControls } from "../../hooks/useCanvasControls";
 import { useCanvasState, useCanvasDispatch } from "../../context/CanvasContext";
 import { Card } from "../cards/Card";
-import { TextReflowCard } from "../text-reflow/TextReflowCard";
 import { ConnectorLines } from "../connectors/ConnectorLines";
 import { PipelineControls } from "./PipelineControls";
 
 export function DrawboardCanvas() {
   const { cards, connectingFromId } = useCanvasState();
   const dispatch = useCanvasDispatch();
-  const [showReflow, setShowReflow] = useState(true);
   const { canvasTransform, handlers } = useCanvasControls();
 
   const handleCanvasClick = (e: React.MouseEvent) => {
@@ -55,12 +52,7 @@ export function DrawboardCanvas() {
           <Card key={card.id} card={card} />
         ))}
 
-        {/* Pretext text-reflow demo — only shown while the canvas is otherwise empty */}
-        {showReflow && cards.length === 0 && (
-          <TextReflowCard onUnmount={() => setShowReflow(false)} />
-        )}
-
-        {cards.length === 0 && !showReflow && (
+        {cards.length === 0 && (
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center select-none">
             <p className="text-text-muted text-sm">Right-click to add a stage, or describe a pipeline in the chat →</p>
           </div>
