@@ -4,6 +4,7 @@ import { useCanvasState, useCanvasDispatch } from "../../context/CanvasContext";
 import { Card } from "../cards/Card";
 import { TextReflowCard } from "../text-reflow/TextReflowCard";
 import { ConnectorLines } from "../connectors/ConnectorLines";
+import { PipelineControls } from "./PipelineControls";
 
 export function DrawboardCanvas() {
   const { cards, connectingFromId } = useCanvasState();
@@ -54,16 +55,19 @@ export function DrawboardCanvas() {
           <Card key={card.id} card={card} />
         ))}
 
-        {showReflow && (
+        {/* Pretext text-reflow demo — only shown while the canvas is otherwise empty */}
+        {showReflow && cards.length === 0 && (
           <TextReflowCard onUnmount={() => setShowReflow(false)} />
         )}
 
         {cards.length === 0 && !showReflow && (
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center select-none">
-            <p className="text-text-muted text-sm">Right-click to add a card</p>
+            <p className="text-text-muted text-sm">Right-click to add a stage, or describe a pipeline in the chat →</p>
           </div>
         )}
       </div>
+
+      <PipelineControls />
     </div>
   );
 }

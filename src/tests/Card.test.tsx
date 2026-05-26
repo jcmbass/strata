@@ -39,9 +39,20 @@ describe("Card", () => {
     expect(region).toBeInTheDocument();
   });
 
-  it("renders service icon name", () => {
+  it("auto-detects tech from title when none is provided", () => {
+    // "Test Pipeline" → matches /test/ → vitest
     renderCard();
-    expect(screen.getByText("GitHub Actions")).toBeInTheDocument();
+    expect(screen.getAllByText("Vitest").length).toBeGreaterThan(0);
+  });
+
+  it("uses explicit tech hint when provided", () => {
+    renderCard({ ...mockCard, tech: "docker", title: "Custom Step" });
+    expect(screen.getAllByText("Docker").length).toBeGreaterThan(0);
+  });
+
+  it("shows idle hint when no run has happened", () => {
+    renderCard();
+    expect(screen.getByText(/press ▶ to simulate/i)).toBeInTheDocument();
   });
 
   it("has resize handles with ARIA labels", () => {

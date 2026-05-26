@@ -28,15 +28,20 @@ TOOLS = [
                             "oneOf": [
                                 {
                                     "type": "object",
-                                    "description": "Create a new card",
+                                    "description": "Create a new pipeline stage card",
                                     "properties": {
                                         "op": {"type": "string", "enum": ["create_card"]},
                                         "id": {"type": "string", "description": "Unique ID, e.g. 's1748000000-1'"},
-                                        "title": {"type": "string"},
+                                        "title": {"type": "string", "description": "Short stage name, e.g. 'Build App', 'Run Tests'"},
                                         "x": {"type": "number", "default": 80},
                                         "y": {"type": "number", "default": 200},
-                                        "width": {"type": "number", "default": 200},
-                                        "height": {"type": "number", "default": 120},
+                                        "width": {"type": "number", "default": 260},
+                                        "height": {"type": "number", "default": 200},
+                                        "tech": {
+                                            "type": "string",
+                                            "enum": ["github", "npm", "vite", "webpack", "vitest", "eslint", "docker", "kubernetes", "prometheus", "terminal"],
+                                            "description": "Tech stack for this stage — drives icon and simulated logs. Omit to auto-detect from title.",
+                                        },
                                     },
                                     "required": ["op", "id", "title"],
                                 },

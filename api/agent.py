@@ -108,17 +108,29 @@ WORKFLOW (follow exactly):
 3. Call apply_canvas_ops() ONCE with ALL create_card + connect_cards ops in a single batch
 
 OP REFERENCE:
-  create_card  : {{ "op": "create_card",  "id": "s{ts}-1", "title": "...", "x": 80,  "y": 200, "width": 200, "height": 120 }}
+  create_card  : {{ "op": "create_card",  "id": "s{ts}-1", "title": "Build App", "x": 80, "y": 200, "width": 260, "height": 200, "tech": "vite" }}
   delete_card  : {{ "op": "delete_card",  "id": "existing-id" }}
   connect_cards: {{ "op": "connect_cards","from_id": "s{ts}-1", "to_id": "s{ts}-2" }}
   move_card    : {{ "op": "move_card",    "id": "s{ts}-1", "x": 340, "y": 200 }}
   set_label    : {{ "op": "set_label",    "id": "s{ts}-1", "title": "New Name" }}
 
+TECH OPTIONS (set the "tech" field on create_card for richer logs + icon):
+  github       — git checkout / clone / pull
+  npm          — install / dependencies
+  vite         — frontend build / bundle
+  webpack      — alternative bundler
+  vitest       — unit / integration / e2e tests
+  eslint       — lint / format
+  docker       — image build / push
+  kubernetes   — deploy / rollout / helm
+  prometheus   — monitoring / metrics
+  terminal     — generic shell step (default if omitted)
+
 LAYOUT RULES:
   - Pipeline flows LEFT → RIGHT
-  - Card size: 200×120px; gap between cards: 60px → next_x = current_x + 260
+  - Card size: 260×200px; gap between cards: 60px → next_x = current_x + 320
   - Single row: y=200, start x=80
-  - Two parallel rows: y=100 and y=340
+  - Two parallel rows: y=120 and y=380
   - Always connect cards in flow order with connect_cards
 
 ID FORMAT: Use "s{ts}-{{n}}" (already stamped with current Unix time {ts})

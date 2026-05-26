@@ -1,5 +1,5 @@
 import { createContext, useContext, useReducer, type ReactNode, type Dispatch } from "react";
-import type { CanvasState, Position, CardData, Connection } from "../types";
+import type { CanvasState, Position, CardData, Connection, RunState } from "../types";
 
 type CanvasAction =
   | { type: "SET_VIEWPORT_OFFSET"; offset: Position }
@@ -16,6 +16,8 @@ type CanvasAction =
   | { type: "CANCEL_CONNECTING" }
   | { type: "SHOW_TOOLBAR"; position: Position }
   | { type: "HIDE_TOOLBAR" }
+  | { type: "SET_CARD_RUN_STATE"; id: string; runState: RunState; durationMs?: number }
+  | { type: "RESET_ALL_RUN_STATES" }
   | { type: "RESET_CANVAS"; state: CanvasState };
 
 const initialState: CanvasState = {
@@ -99,6 +101,20 @@ function canvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
       };
     case "HIDE_TOOLBAR":
       return { ...state, toolbarVisible: false };
+    case "SET_CARD_RUN_STATE":
+      return {
+        ...state,
+        cards: state.cards.map((c) =>
+          c.id === action.id
+            ? { ...c, runState: action.runState, runDurationMs: action.durationMs ?? c.runDurationMs }
+            : c
+        ),
+      };
+    case "RESET_ALL_RUN_STATES":
+      return {
+        ...state,
+        cards: state.cards.map((c) => ({ ...c, runState: "idle" as const, runDurationMs: undefined })),
+      };
     case "RESET_CANVAS":
       return action.state;
     default:

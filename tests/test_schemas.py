@@ -17,8 +17,19 @@ def test_create_card_op_defaults():
     op = CreateCardOp(op="create_card", id="c1", title="Source")
     assert op.x == 80
     assert op.y == 200
-    assert op.width == 200
-    assert op.height == 120
+    assert op.width == 260
+    assert op.height == 200
+    assert op.tech is None
+
+
+def test_create_card_op_accepts_tech_hint():
+    op = CreateCardOp(op="create_card", id="c1", title="Build App", tech="vite")
+    assert op.tech == "vite"
+
+
+def test_create_card_op_rejects_unknown_tech():
+    with pytest.raises(ValidationError):
+        CreateCardOp(op="create_card", id="c1", title="Build", tech="bazel")  # type: ignore[arg-type]
 
 
 def test_create_card_op_custom_position():

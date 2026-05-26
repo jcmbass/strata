@@ -1,23 +1,113 @@
-import { memo, useCallback, useMemo, useRef } from "react";
-import type { CardData } from "../../types";
+import { memo, useCallback, useMemo, useRef, useEffect } from "react";
+import type { CardData, TechKey } from "../../types";
 import { useDrag } from "../../hooks/useDrag";
 import { useResize } from "../../hooks/useResize";
 import { useCanvasDispatch, useCanvasState } from "../../context/CanvasContext";
-import { RichLabelChips } from "./RichLabelChips";
-import { useRichText } from "../../pretext";
 import { generateId } from "../../utils/id";
+import { useRichText } from "../../pretext";
+import { TechIcon } from "./TechIcon";
+import { TECH_META, detectTech } from "./cardTech";
+import { getTemplate, type LogLine } from "./cardLogs";
+import { useCardRunner } from "./useCardRunner";
 
 interface CardProps {
   card: CardData;
 }
 
-const LINE_HEIGHT = 22;
-const PADDING = 16;
+const HEADER_HEIGHT = 44;
+const FOOTER_HEIGHT = 28;
+const TERMINAL_PADDING = 12;
+const TERMINAL_LINE_HEIGHT = 16;
+const MIN_TERMINAL_HEIGHT = 80;
+
+function kindToClass(kind: LogLine["kind"]): string {
+  switch (kind) {
+    case "cmd":
+      return "text-text-primary";
+    case "info":
+      return "text-text-secondary";
+    case "dim":
+      return "text-text-muted";
+    case "success":
+      return "text-success";
+    case "warn":
+      return "text-warning";
+    case "error":
+      return "text-error";
+  }
+}
+
+function StatusGlyph({
+  state,
+  color,
+  onPlay,
+}: {
+  state: "idle" | "running" | "success" | "failed";
+  color: string;
+  onPlay: (e: React.MouseEvent) => void;
+}) {
+  if (state === "running") {
+    return (
+      <span
+        className="inline-flex items-center justify-center w-6 h-6 rounded-md"
+        style={{ background: `${color}22`, color }}
+        aria-label="Running"
+      >
+        <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden>
+          <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeDasharray="40 60">
+            <animateTransform attributeName="transform" type="rotate" from="0 12 12" to="360 12 12" dur="0.9s" repeatCount="indefinite" />
+          </circle>
+        </svg>
+      </span>
+    );
+  }
+  if (state === "success") {
+    return (
+      <span
+        className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-success/15 text-success"
+        aria-label="Success"
+      >
+        <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden>
+          <path d="M5 12l5 5L20 7" stroke="currentColor" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </span>
+    );
+  }
+  if (state === "failed") {
+    return (
+      <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-error/15 text-error" aria-label="Failed">
+        <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden>
+          <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+        </svg>
+      </span>
+    );
+  }
+  // idle → play button
+  return (
+    <button
+      type="button"
+      onClick={onPlay}
+      onPointerDown={(e) => e.stopPropagation()}
+      className="inline-flex items-center justify-center w-6 h-6 rounded-md border border-card-border text-text-muted hover:text-accent hover:border-accent/40 hover:bg-accent/10 transition-colors"
+      aria-label="Play stage"
+      title="Play stage"
+    >
+      <svg width="10" height="10" viewBox="0 0 24 24" aria-hidden>
+        <path d="M7 5l13 7-13 7V5z" fill="currentColor" />
+      </svg>
+    </button>
+  );
+}
 
 export const Card = memo(function Card({ card }: CardProps) {
   const dispatch = useCanvasDispatch();
   const { viewport, selectedCardId, connectingFromId } = useCanvasState();
-  const { id, position, size, title, content, serviceIcons, connectedTo } = card;
+  const { id, position, size, title, connectedTo } = card;
+
+  const tech: TechKey = card.tech ?? detectTech(title);
+  const techMeta = TECH_META[tech];
+  const runState = card.runState ?? "idle";
+  const { visibleLines, play } = useCardRunner(id, tech, runState);
 
   const dragStartPos = useRef(position);
 
@@ -29,15 +119,8 @@ export const Card = memo(function Card({ card }: CardProps) {
   );
 
   const handleResize = useCallback(
-    (
-      newSize: { width: number; height: number },
-      newPos: { x: number; y: number }
-    ) => {
-      dispatch({
-        type: "RESIZE_CARD",
-        id,
-        size: newSize,
-      });
+    (newSize: { width: number; height: number }, newPos: { x: number; y: number }) => {
+      dispatch({ type: "RESIZE_CARD", id, size: newSize });
       dispatch({ type: "MOVE_CARD", id, position: newPos });
     },
     [dispatch, id]
@@ -46,16 +129,9 @@ export const Card = memo(function Card({ card }: CardProps) {
   const drag = useDrag(handleDragEnd, viewport.scale);
   const resize = useResize(handleResize, viewport.scale);
 
-  const chipWidth = useMemo(() => size.width - 32, [size.width]);
-  const bodyWidth = useMemo(() => size.width - PADDING * 2, [size.width]);
-  const { lines } = useRichText(content, bodyWidth, LINE_HEIGHT);
-  const contentHeight = lines.length * LINE_HEIGHT;
-
   const isSelected = selectedCardId === id;
   const isConnectingFrom = connectingFromId === id;
-  const isConnectingTarget =
-    connectingFromId !== null &&
-    connectingFromId !== id;
+  const isConnectingTarget = connectingFromId !== null && connectingFromId !== id;
 
   const trySelectOrConnect = useCallback(() => {
     if (connectingFromId) {
@@ -86,20 +162,41 @@ export const Card = memo(function Card({ card }: CardProps) {
   const handleCardClick = useCallback(
     (e: React.MouseEvent) => {
       const target = e.target as HTMLElement;
-      if (target.closest('[role="slider"]')) return;
-
-      // If the card moved since pointerdown, it was a drag — ignore click
-      if (
-        position.x !== dragStartPos.current.x ||
-        position.y !== dragStartPos.current.y
-      ) {
-        return;
-      }
-
+      if (target.closest('[role="slider"]') || target.closest("button")) return;
+      if (position.x !== dragStartPos.current.x || position.y !== dragStartPos.current.y) return;
       trySelectOrConnect();
     },
     [position, trySelectOrConnect]
   );
+
+  const handlePlay = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      play();
+    },
+    [play]
+  );
+
+  // Pretext reflow the command line — long titles like "docker build -t ..."
+  // can exceed card width; useRichText keeps them readable.
+  const cmdText = getTemplate(tech).cmd;
+  const cmdSpec = useMemo(() => [{ kind: "code" as const, text: cmdText }], [cmdText]);
+  const terminalBodyWidth = Math.max(60, size.width - TERMINAL_PADDING * 2);
+  const { lines: cmdLines } = useRichText(cmdSpec, terminalBodyWidth, TERMINAL_LINE_HEIGHT);
+
+  // Auto-scroll terminal to bottom when new lines arrive
+  const terminalRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (terminalRef.current) terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
+  }, [visibleLines.length]);
+
+  const terminalHeight = Math.max(MIN_TERMINAL_HEIGHT, size.height - HEADER_HEIGHT - FOOTER_HEIGHT);
+  const durationLabel =
+    runState === "success" && card.runDurationMs
+      ? `${(card.runDurationMs / 1000).toFixed(2)}s`
+      : runState === "running"
+        ? "running…"
+        : "idle";
 
   return (
     <div
@@ -107,10 +204,10 @@ export const Card = memo(function Card({ card }: CardProps) {
         isSelected
           ? "border-accent bg-card-bg"
           : isConnectingFrom
-          ? "border-success bg-card-bg ring-2 ring-success/40"
-          : isConnectingTarget
-          ? "border-accent/60 bg-card-bg cursor-crosshair"
-          : "border-card-border bg-card-bg"
+            ? "border-success bg-card-bg ring-2 ring-success/40"
+            : isConnectingTarget
+              ? "border-accent/60 bg-card-bg cursor-crosshair"
+              : "border-card-border bg-card-bg"
       }`}
       style={{
         left: position.x,
@@ -120,58 +217,44 @@ export const Card = memo(function Card({ card }: CardProps) {
         animation: "card-appear 0.22s ease-out both",
       }}
       role="region"
-      aria-label={`${title} card. ${connectedTo.length} connections.`}
+      aria-label={`${title} pipeline stage (${techMeta.label}). ${connectedTo.length} connections. Status: ${runState}.`}
       onClick={handleCardClick}
     >
+      {/* Header — drag handle */}
       <div
-        className="flex items-center gap-2 rounded-t-xl border-b border-card-border bg-canvas-elevated px-4 py-2.5 cursor-grab active:cursor-grabbing"
+        className="flex items-center gap-2 border-b border-card-border bg-canvas-elevated px-3 cursor-grab active:cursor-grabbing"
+        style={{ height: HEADER_HEIGHT }}
         onPointerDown={onHeaderPointerDown}
         onPointerMove={drag.onPointerMove}
         onPointerUp={drag.onPointerUp}
         role="heading"
         aria-level={3}
       >
-        <div className="flex-1 text-sm font-medium text-text-primary select-none">
-          {title}
+        <TechIcon tech={tech} size={16} />
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-medium text-text-primary truncate select-none">{title}</div>
+          <div className="text-[10px] text-text-muted leading-none select-none">{techMeta.label}</div>
         </div>
-        <div className="flex gap-1.5">
-          {serviceIcons.slice(0, 2).map((si) => (
-            <span
-              key={si.id}
-              className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium"
-              style={{ background: si.color + "18", color: si.color }}
-            >
-              {si.name}
-            </span>
-          ))}
-        </div>
+        <StatusGlyph state={runState} color={techMeta.color} onPlay={handlePlay} />
       </div>
 
-      <div className="p-4 select-none overflow-hidden">
-        <div
-          className="text-sm text-text-secondary"
-          style={{ lineHeight: `${LINE_HEIGHT}px`, minHeight: contentHeight }}
-        >
-          {lines.map((line, i) => (
-            <div
-              key={i}
-              className="flex w-full"
-              style={{ overflow: "hidden", whiteSpace: "nowrap" }}
-            >
+      {/* Terminal body */}
+      <div
+        ref={terminalRef}
+        className="font-mono text-[11px] leading-[16px] overflow-y-auto select-text"
+        style={{
+          height: terminalHeight,
+          padding: TERMINAL_PADDING,
+          background: "rgba(8, 10, 14, 0.55)",
+        }}
+      >
+        {/* Command prompt (always visible — sets context for the stage) */}
+        <div className="flex flex-col">
+          {cmdLines.map((line, i) => (
+            <div key={`cmd-${i}`} className="flex" style={{ whiteSpace: "nowrap", overflow: "hidden" }}>
+              {i === 0 && <span className="text-accent mr-1.5 flex-shrink-0">$</span>}
               {line.fragments.map((frag, j) => (
-                <span
-                  key={j}
-                  className={frag.className}
-                  style={{
-                    marginLeft: frag.gapBefore > 0 ? `${frag.gapBefore}px` : undefined,
-                    ...(frag.color
-                      ? {
-                          background: frag.color + "18",
-                          color: frag.color,
-                        }
-                      : {}),
-                  }}
-                >
+                <span key={j} className="text-text-secondary">
                   {frag.text}
                 </span>
               ))}
@@ -179,10 +262,35 @@ export const Card = memo(function Card({ card }: CardProps) {
           ))}
         </div>
 
-        <div className="border-t border-card-border/50 pt-3 mt-3">
-          <p className="text-xs text-text-muted mb-2 font-medium">Connected Services (Pretext RichInline)</p>
-          <RichLabelChips icons={serviceIcons} containerWidth={chipWidth} />
-        </div>
+        {/* Streamed log lines */}
+        {visibleLines.slice(1).map((line, i) => (
+          <div
+            key={`log-${i}`}
+            className={`${kindToClass(line.kind)} truncate`}
+            style={{ animation: "log-line-in 180ms ease-out both" }}
+            title={line.text}
+          >
+            {line.text}
+          </div>
+        ))}
+
+        {runState === "idle" && visibleLines.length === 0 && (
+          <div className="text-text-muted opacity-60 mt-1 italic" style={{ fontSize: 10 }}>
+            press ▶ to simulate this step
+          </div>
+        )}
+      </div>
+
+      {/* Footer */}
+      <div
+        className="flex items-center justify-between border-t border-card-border bg-canvas-elevated/60 px-3 text-[10px] text-text-muted select-none"
+        style={{ height: FOOTER_HEIGHT }}
+      >
+        <span className="flex items-center gap-1.5">
+          <span className="w-1 h-1 rounded-full" style={{ background: techMeta.color, opacity: 0.7 }} />
+          {techMeta.label}
+        </span>
+        <span className="font-mono">{durationLabel}</span>
       </div>
 
       {(["nw", "ne", "sw", "se"] as const).map((corner) => (
@@ -198,12 +306,7 @@ export const Card = memo(function Card({ card }: CardProps) {
           role="slider"
           tabIndex={-1}
           onPointerDown={(e) =>
-            resize.onPointerDown(
-              e,
-              corner as "nw" | "ne" | "sw" | "se",
-              size,
-              position
-            )
+            resize.onPointerDown(e, corner as "nw" | "ne" | "sw" | "se", size, position)
           }
           onPointerMove={resize.onPointerMove}
           onPointerUp={resize.onPointerUp}

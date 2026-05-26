@@ -4,14 +4,29 @@ from typing import Annotated, Literal, Union
 from pydantic import BaseModel, Field
 
 
+TechKey = Literal[
+    "github",
+    "npm",
+    "vite",
+    "webpack",
+    "vitest",
+    "eslint",
+    "docker",
+    "kubernetes",
+    "prometheus",
+    "terminal",
+]
+
+
 class CreateCardOp(BaseModel):
     op: Literal["create_card"]
     id: str
     title: str
     x: float = 80
     y: float = 200
-    width: float = 200
-    height: float = 120
+    width: float = 260
+    height: float = 200
+    tech: TechKey | None = None
 
 
 class DeleteCardOp(BaseModel):

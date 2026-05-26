@@ -14,6 +14,20 @@ export type RichInlineSpec =
   | { kind: "link"; text: string }
   | { kind: "chip"; text: string; color: string };
 
+export type TechKey =
+  | "github"
+  | "npm"
+  | "vite"
+  | "webpack"
+  | "vitest"
+  | "eslint"
+  | "docker"
+  | "kubernetes"
+  | "prometheus"
+  | "terminal";
+
+export type RunState = "idle" | "running" | "success" | "failed";
+
 export interface CardData {
   id: string;
   position: Position;
@@ -22,6 +36,9 @@ export interface CardData {
   content: RichInlineSpec[];
   serviceIcons: ServiceIcon[];
   connectedTo: string[];
+  tech?: TechKey;
+  runState?: RunState;
+  runDurationMs?: number;
 }
 
 export interface ServiceIcon {

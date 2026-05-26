@@ -307,3 +307,90 @@ curl -s -N -X POST http://localhost:8000/api/agent/chat ...
 
 ### Decisión de diseño
 El fallback es un shim transparente: el frontend recibe exactamente los mismos eventos SSE (`tool_call`, `tool_result`) sin importar si el modelo usó function calling real o emitió JSON texto. Esto hace el sistema robusto ante cambios de modelo sin modificar el cliente.
+
+---
+
+## 2026-05-26 — Card overhaul: pipeline stages con tech detection, terminal logs y runner topológico
+
+### Contexto
+Las cards default (rebote del demo de Pretext) eran genéricas: título + placeholder "Connected Service / Pretext Bootstrap" + chips de servicios sample. Funcionalmente correctas pero no comunicaban valor — a un reviewer le parecían placeholders. El pivote del producto al agente exige que cada card creada por el modelo (`create_card`) se vea como un stage de pipeline real: con tech identificable, output simulado convincente, y posibilidad de "correr" el pipeline para que el demo no sea sólo estático.
+
+### Diseño
+
+**Una card = un stage de CI/CD simulado.** Anatomía:
+- **Header**: TechIcon (SVG inline, 16px) + título + sublabel (`Vite`, `Docker`, etc.) + `StatusGlyph` que cicla entre ▶ (idle, clickable) → spinner (running) → ✓ verde (success) → ✗ rojo (failed).
+- **Body**: terminal oscuro con prompt `$ <command>` y log lines que streamean con timing realista. Cada línea anima `log-line-in` (180ms fade + translateY).
+- **Footer**: dot color tech + nombre tech + duración (`1.42s`) o `running…` o `idle`.
+
+**Cero dependencias nuevas, cero assets.** 10 iconos SVG inline (`github`, `npm`, `vite`, `webpack`, `vitest`, `eslint`, `docker`, `kubernetes`, `prometheus`, `terminal`) cubren ~90% de los stacks. Los "logos" son siluetas simplificadas que leen bien a 16-20px.
+
+### Nuevos archivos
+
+- **`src/components/cards/cardTech.ts`** — `TechKey` type, `TECH_META` con label/color/tint por tech, y `detectTech(title)` que matchea keywords contra el título (`/vite|build/` → `vite`, `/docker|image/` → `docker`, etc.). Fallback a `terminal`.
+
+- **`src/components/cards/TechIcon.tsx`** — 10 glyphs SVG inline + componente `<TechIcon tech={...} size={...} chip={...} />` que renderea con chip de color tint o glyph plano. Cada glyph ~10-15 líneas de SVG, sin libs externas.
+
+- **`src/components/cards/cardLogs.ts`** — `TEMPLATES: Record<TechKey, Template>` con `cmd` + `body[]` por tech. Cada template tiene `durationRange [lo, hi]` y `pickDuration(tech, seed)` hashea el card.id para que la misma card siempre tarde lo mismo (determinístico). Ejemplo del template de `vite`:
+  ```ts
+  cmd: "vite build"
+  body: [
+    "vite v8.0.1 building for production…",
+    "✓ 247 modules transformed",
+    "dist/assets/index-a3b2c.js   142.7 kB │ gzip: 47.3 kB",
+    "✓ built in 1.42s",
+  ]
+  ```
+
+- **`src/components/cards/useCardRunner.ts`** — hook que orquesta la simulación. Toma `(cardId, tech, runState, onComplete)` y:
+  - Cuando `play()`: dispatch `SET_CARD_RUN_STATE running`, schedule de timeouts cumulativos para cada línea, al final dispatch `success` con `durationMs`.
+  - Watch externo: si algo externo (PipelineControls) cambia `runState → running`, kickea la simulación sin re-dispatchear (evita feedback loop).
+  - Cleanup en unmount: `clearTimeout` de todos los pending.
+
+- **`src/components/canvas/PipelineControls.tsx`** — overlay top-left con "▶ Run pipeline" y "⟳ Reset". `buildRunWaves()` hace BFS topológico sobre las connections y devuelve `string[][]` (cada inner array = wave que corre en paralelo). El orchestrador dispara todas las cards de una wave simultaneamente y espera por la más lenta antes de avanzar. Cards orphan/cycle se flushean al final.
+
+### Cambios a archivos existentes
+
+- **`src/types/index.ts`**: nuevos exports `TechKey` (union de 10 strings) y `RunState` (`idle | running | success | failed`). `CardData` gana 3 campos opcionales: `tech?`, `runState?`, `runDurationMs?`.
+
+- **`src/context/CanvasContext.tsx`**: 2 nuevas acciones — `SET_CARD_RUN_STATE` (id, state, optional duration) y `RESET_ALL_RUN_STATES` (vuelve todas a idle).
+
+- **`src/components/cards/Card.tsx`** — reescritura completa. Reemplaza el body de Pretext-chips + paragraph por el terminal stage. Mantiene drag/resize/connect existentes. Único uso de Pretext que se conserva en Card.tsx: `useRichText(cmdSpec, ...)` para reflowear el `$ command` cuando es largo (ej `docker build -t app:latest .`) y el card está angosto. Justificación: el text-reflow de Pretext sigue siendo visible aunque sea sutilmente.
+
+- **`src/components/canvas/DrawboardCanvas.tsx`**: monta `<PipelineControls />`. La `TextReflowCard` ahora solo se renderea cuando `cards.length === 0 && showReflow` — antes competía visualmente con las stages.
+
+- **`src/components/toolbar/FloatingToolbar.tsx`**: `createCard` ahora produce pipeline stages con `tech` y `title` de un preset (`STAGE_PRESETS` con 7 entradas reales tipo "Build App / vite", "Run Tests / vitest"). Quita las constantes muertas `SAMPLE_ICONS` + `SAMPLE_CONTENTS`.
+
+- **`src/agent/harness.ts`**: `executeOp` para `create_card` ahora forwards `op.tech ?? undefined` al `ADD_CARD` y setea `runState: "idle"`. Defaults de size cambian a `260×200` (de `200×120`).
+
+### Cambios end-to-end del agente
+
+- **`api/schemas.py`**: `CreateCardOp` gana `tech: TechKey | None = None` (TechKey es `Literal` de las 10 opciones, Pydantic valida). Defaults de `width/height` actualizados a `260/200`.
+
+- **`src/agent/types.gen.ts`**: mirror de TechKey + `tech?: TechKey | null` en la op `create_card`.
+
+- **`api/tools.py`**: el JSON Schema del tool `apply_canvas_ops` ahora incluye `tech` como enum string con descripción "drives icon and simulated logs. Omit to auto-detect from title."
+
+- **`api/agent.py`** (system prompt):
+  - Sección nueva "TECH OPTIONS" lista las 10 opciones con descripción corta.
+  - El ejemplo de `create_card` ahora muestra `"tech": "vite"` para que el modelo aprenda por few-shot.
+  - LAYOUT RULES actualizado para el nuevo tamaño (`next_x = current_x + 320`).
+
+### Tests
+
+- **`tests/test_schemas.py`**: actualizado para nuevos defaults `260×200`, + 2 tests nuevos: `test_create_card_op_accepts_tech_hint` y `test_create_card_op_rejects_unknown_tech` (valida el `Literal`).
+- **`src/tests/harness.test.ts`**: assert defaults `260×200 + runState: "idle"`, + test nuevo `create_card forwards tech hint when provided`.
+- **`src/tests/Card.test.tsx`**: removido el test obsoleto de `serviceIcons`. Reemplazado por 3 tests nuevos: auto-detect tech del título (`"Test Pipeline"` → vitest), uso de tech hint explícito (`tech: "docker"`), e "idle hint" cuando no se ha corrido.
+
+### Resultado
+- **25 Python tests passed** ✅ (era 23)
+- **43 TypeScript tests passed** ✅ (era 40)
+- `npx tsc --noEmit` → 0 errores ✅
+- Verificado en browser: agente crea cards con tech correcta, conexiones se rendean, Run pipeline ejecuta waves topológicas (paralelo donde es posible), parallel branches confirmadas funcionando por usuario.
+
+### Decisiones de diseño
+
+- **Simulado, no real.** Los logs son hand-crafted, las durations son determinísticas (`hash(card.id) % range`). Razón: el demo necesita ser confiable (sin red, sin CI, sin docker daemon) y rápido (`vite build` real toma 8s, el simulado 1.4s). Hacer click en ▶ y ver el output fluir en 1.5s es lo que convence al reviewer; uno real frustraría.
+- **Tech detection con hint opcional.** El modelo puede mandar `tech: "vite"` explícito si está seguro, o omitirlo y dejar que `detectTech()` haga match por keyword. Esto deja el sistema robusto a modelos viejos (sin hint) y aprovecha modelos nuevos (con hint).
+- **Pretext sigue visible pero secundario.** `TextReflowCard` se mantiene como demo de Pretext (renderea solo en canvas vacío) y `Card.tsx` usa `useRichText` para reflowear el `$ command`. El usuario quería no descartar Pretext, este es el equilibrio: el showcase principal es el entorno agentic, Pretext es la tech que demuestra capacidad técnica sin competir por la atención.
+- **Topological waves vs DAG estricto.** El runner no exige acyclic; cualquier ciclo o orphan se flushea como wave final. Esto evita que el reviewer rompa el demo con un grafo malformado y se quede mirando un spinner infinito.
+- **Cards orphan corren igual.** Si el usuario crea una card sin conexiones, igual entra como wave 0 y corre — el demo nunca "no hace nada".

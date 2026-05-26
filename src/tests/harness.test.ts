@@ -96,8 +96,19 @@ describe("executeOp", () => {
           id: "c1",
           title: "Build",
           position: { x: 80, y: 200 },
-          size: { width: 200, height: 120 },
+          size: { width: 260, height: 200 },
+          runState: "idle",
         }),
+      })
+    );
+  });
+
+  it("create_card forwards tech hint when provided", () => {
+    const dispatch = vi.fn();
+    executeOp({ op: "create_card", id: "c3", title: "Build App", tech: "vite" }, dispatch);
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        card: expect.objectContaining({ tech: "vite" }),
       })
     );
   });
