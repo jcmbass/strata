@@ -936,3 +936,73 @@ Reglas:
 | "Haz que el paso de tests muestre 200 tests passed" | `update_card({ id, custom_logs: [...con la línea de 200 tests passed...] })` |
 | "Vuelve a los logs default del paso de docker" | `update_card({ id, custom_logs: [] })` |
 | "Renombra X a Y, cambia su tech a docker y reescribe los logs" | `update_card({ id, title, tech, custom_logs })` en una sola op |
+
+---
+
+## 2026-05-26 — Bug #4 (resuelto sin código): timeout falso por lentitud upstream de xAI
+
+### Síntoma
+Después de mergear `update_card`, el agente dejó de responder. Mensaje del usuario en el chat: `Agent did not respond in 30s — try again`. La primera reacción razonable era sospechar del cambio reciente (schema más grande, system prompt extendido).
+
+### Investigación
+
+1. **Hipótesis inicial — schema bloquea al modelo**: la idea era que el oneOf con 7 variantes y el nesting de `custom_logs` confundieran al modelo. Hice un test removiendo `update_card` del tool schema → timeout igual. Descartada.
+2. **Hipótesis 2 — payload muy grande**: medí el payload completo (system prompt + tools) → 5731 chars. Nada absurdo. Descartada.
+3. **Hipótesis 3 — xAI lento upstream**: hice una request mínima `"say hi"` SIN tools al modelo (`grok-4.20-0309-non-reasoning`) → tardó **38.8 segundos** en responder el primer chunk. Confirmada.
+
+Total de tiempo de investigación: ~15 minutos. La clave fue aislar cada variable (con tools / sin tools, con schema completo / sin update_card) en lugar de asumir que el cambio reciente era el culpable.
+
+### Resolución
+
+Bump del timeout de 30s a 90s, centralizado en una constante `AGENT_TIMEOUT_S` para que el valor del mensaje de error siempre matchee la realidad del código:
+
+```python
+AGENT_TIMEOUT_S = 90.0  # was 30
+# ...
+yield _sse({"type": "error", "code": "timeout",
+            "message": f"Agent did not respond in {int(AGENT_TIMEOUT_S)}s — xAI may be under load, try again"})
+```
+
+El mensaje de error también se actualizó para que sugiera causa upstream — antes decía simplemente "try again", que daba a entender que era problema del cliente.
+
+### Segundo episodio (mismo día): timeout en iter 2 incluso con 90s
+
+Tras el bump, el usuario reportó que `Reading canvas state… ✓ Done | Agent did not respond in 90s`. Es decir: iter 1 (`get_state`) completó, pero iter 2 (la llamada con el resultado de get_state en contexto) timeoutó.
+
+Para diagnosticar metí 5 prints estructurados al loop del agente:
+- Inicio de cada iter con número de mensajes + tamaño del payload
+- Status code y tiempo a headers
+- Primer chunk recibido
+- `[DONE]` recibido + total de chunks
+- Stream end con conteo de tool_calls y content_buffer
+
+Reproducción CLI inmediata: ambas iter completaron en <5s. El logging me dejaba listo para ver el problema en la próxima ocurrencia, pero el usuario reportó que ya funcionaba sin más cambios — la lentitud de xAI se había normalizado en ese momento.
+
+### Limpieza
+- Los `print()` de diagnóstico se removieron (cumplieron su función puntual, no quiero ruido constante en el log del server).
+- El timeout bump quedó como fix definitivo.
+
+### Lección
+La latencia upstream de servicios LLM es variable e impredecible. Un timeout de cliente debe ser generoso (90s+) pero el código debe estar preparado para que un timeout sea diagnosticable cuando vuelva a ocurrir. Si vuelve a pasar, los prints structurados se vuelven a meter rápido — están versionados en devlog como referencia.
+
+---
+
+## 2026-05-26 — Verificación end-to-end de `update_card`
+
+### Test
+Una vez que xAI volvió a responder en tiempos normales, validé el flujo completo con un script Python que simula 2 turnos del agente:
+
+**Turn 1** — prompt: `CI/CD pipeline for Node.js`
+- Modelo crea 7 cards: Checkout/github, Install/npm, Lint/eslint, Test/vitest, Build/vite, Dockerize/docker, Deploy/kubernetes
+- Tiempo total: 4.2s
+
+**Turn 2** — prompt: `Change the third stage to use docker instead of eslint`, con historial completo + canvas state actual
+- Modelo llama `get_state` → recibe el state → llama `update_card({id: "s...-3", title: "Dockerize", tech: "docker"})`
+- Bonus observado: el modelo cambió el title de "Lint" a "Dockerize" sin que se lo pidieran, porque "Lint" no tenía sentido bajo tech docker
+- Tiempo total: 3.0s
+
+### Confirmación
+- El modelo elige `update_card` cuando corresponde (no abusa de `set_label` que solo cambia title)
+- Identifica el `id` correcto desde el canvas state que le pasamos en el contexto
+- Combina campos en una sola op (`title` + `tech` juntos)
+- El frontend renderea el cambio: ícono pasa de eslint a docker, footer label actualiza, runState vuelve a idle (descarta el ✓ del run viejo del Lint)
