@@ -210,7 +210,29 @@ async def _agent_stream(body: ChatRequest) -> AsyncGenerator[str, None]:
                         yield _sse({"type": "error", "code": "rate_limit", "message": "xAI rate limit hit — wait a moment and try again"})
                         return
                     if response.status_code != 200:
-                        yield _sse({"type": "error", "code": "api_error", "message": f"xAI returned HTTP {response.status_code}"})
+                        # Surface xAI's own error body so we don't have to guess
+                        # what we did wrong. xAI returns JSON like
+                        #   {"error": "model 'X' does not exist"}
+                        # or {"error": {"message": "...", "type": "..."}}.
+                        body_bytes = await response.aread()
+                        detail = ""
+                        try:
+                            parsed = json.loads(body_bytes)
+                            err = parsed.get("error", "")
+                            if isinstance(err, dict):
+                                detail = err.get("message") or err.get("code") or json.dumps(err)
+                            else:
+                                detail = str(err)
+                        except Exception:
+                            detail = body_bytes.decode("utf-8", errors="replace")[:300]
+                        # Mirror to Vercel function logs for post-mortem.
+                        print(f"[xAI {response.status_code}] {detail}")
+                        msg = (
+                            f"xAI HTTP {response.status_code}: {detail}"
+                            if detail
+                            else f"xAI returned HTTP {response.status_code} with no body"
+                        )
+                        yield _sse({"type": "error", "code": "api_error", "message": msg})
                         return
 
                     async for line in response.aiter_lines():
