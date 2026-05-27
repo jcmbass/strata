@@ -6,7 +6,7 @@ You type "CI/CD pipeline for Node.js with Docker and Kubernetes deploy" into the
 
 | | |
 |---|---|
-| **Live demo** | _(populated after Vercel deploy)_ |
+| **Live demo** | [strata-two-chi.vercel.app](https://strata-two-chi.vercel.app) |
 | **Stack** | React 19 · TypeScript · Vite · Tailwind v4 · FastAPI · `@chenglou/pretext` · `cmdk` · xAI Grok |
 | **Tests** | 32 Python · 52 TypeScript · 1 Playwright E2E |
 | **Code** | ~6.2k LOC across `src/` (React) + `api/` (FastAPI proxy) |
