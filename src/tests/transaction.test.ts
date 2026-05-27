@@ -53,6 +53,7 @@ describe("snapshot", () => {
       connectingFromId: null,
       toolbarPosition: null,
       toolbarVisible: false,
+      queuedCardIds: [],
     };
     const copy = snapshot(empty);
     expect(copy.cards).toHaveLength(0);

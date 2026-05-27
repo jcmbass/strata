@@ -371,7 +371,7 @@ export function ActivityLog() {
           <EmptyState onHint={handleHint} status={status} />
         ) : (
           <>
-            {groups.map((group, i) => {
+            {groups.map((group) => {
               if (group.kind === "step") {
                 return <StepRow key={group.call.id} call={group.call} result={group.result} />;
               }

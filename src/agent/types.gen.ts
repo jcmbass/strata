@@ -28,7 +28,7 @@ export interface CustomLogLine {
 }
 
 export type Op =
-  | { op: "create_card"; id: string; title: string; x: number; y: number; width?: number; height?: number; tech?: TechKey | null }
+  | { op: "create_card"; id: string; title: string; x?: number; y?: number; width?: number; height?: number; tech?: TechKey | null }
   | { op: "delete_card"; id: string }
   | { op: "connect_cards"; from_id: string; to_id: string }
   | { op: "disconnect_cards"; connection_id: string }

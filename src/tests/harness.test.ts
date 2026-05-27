@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { executeOp, serializeCanvasState, runAgent } from "../agent/harness";
 import type { CanvasState } from "../types";
-import type { ChatMessage, Op } from "../agent/types.gen";
+import type { ChatMessage } from "../agent/types.gen";
 import type { HarnessCallbacks } from "../agent/harness";
 
 // ---------------------------------------------------------------------------
@@ -246,7 +246,7 @@ describe("executeOp", () => {
 // runAgent
 // ---------------------------------------------------------------------------
 
-function makeCallbacks(): HarnessCallbacks & {
+type MockedCallbacks = HarnessCallbacks & {
   dispatch: ReturnType<typeof vi.fn>;
   pushCommandSilent: ReturnType<typeof vi.fn>;
   onToken: ReturnType<typeof vi.fn>;
@@ -254,8 +254,14 @@ function makeCallbacks(): HarnessCallbacks & {
   onToolResult: ReturnType<typeof vi.fn>;
   onDone: ReturnType<typeof vi.fn>;
   onError: ReturnType<typeof vi.fn>;
-} {
-  return {
+};
+
+function makeCallbacks(): MockedCallbacks {
+  // vitest 4's vi.fn() returns a generic Mock<Procedure | Constructable> that
+  // TS won't widen to a specific (args) => void signature. We build the object
+  // untyped, then cast once at the boundary — the mocks ARE callable with any
+  // args at runtime, so the cast is safe.
+  const mocks = {
     getCanvasState: () => emptyCanvas,
     dispatch: vi.fn(),
     pushCommandSilent: vi.fn(),
@@ -265,6 +271,7 @@ function makeCallbacks(): HarnessCallbacks & {
     onDone: vi.fn(),
     onError: vi.fn(),
   };
+  return mocks as unknown as MockedCallbacks;
 }
 
 describe("runAgent", () => {

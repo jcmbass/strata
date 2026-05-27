@@ -174,4 +174,4 @@ tests/                 pytest for api/
 
 MIT — see [LICENSE](LICENSE) if you want to reuse pieces of this.
 
-Built in El Salvador 🇸🇻 by [Your Name] — React, TypeScript, agent integrations. Hire me.
+Built in El Salvador 🇸🇻 by Josue Montecinos — React, TypeScript, agent integrations. Hire me.

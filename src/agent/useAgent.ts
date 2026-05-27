@@ -115,7 +115,7 @@ export function useAgent() {
             });
           },
 
-          onDone: (iterations) => {
+          onDone: () => {
             // Persist to conversation history so multi-turn works
             const assistantContent = assistantContentRef.current;
             historyRef.current = [
