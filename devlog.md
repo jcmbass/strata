@@ -1006,3 +1006,40 @@ Una vez que xAI volvió a responder en tiempos normales, validé el flujo comple
 - Identifica el `id` correcto desde el canvas state que le pasamos en el contexto
 - Combina campos en una sola op (`title` + `tech` juntos)
 - El frontend renderea el cambio: ícono pasa de eslint a docker, footer label actualiza, runState vuelve a idle (descarta el ✓ del run viejo del Lint)
+
+## 2026-05-27 — Pretext "logo" del chat: ASCII flow field → rostro animado
+
+### Brief del usuario
+"Quiero mostrar un elemento inspirado en `pretext/pages/demos/variable-typographic-ascii.ts` donde se muestra una animacion en ASCII… debe usar el espacio donde ahorita esta el logo y no debe afectar las proporciones del chat… debe verse claramente que es una animacion en ASCII."
+
+Después de iterar: "esos blobs al ser tan pequenios se ven raros. Se me acaba de ocurrir algo… en lugar de blobs moviendose, se puede hacer que parezca un rostro? tipo un emoji sonriente que cambia a un emoji pensativo cuando esta consultando a la API de Grok? Pero cuidado, debe ser siempre animado en ASCII."
+
+### Decisión
+Componente `AsciiFlow` con dos moods (`smile` / `thinking`), siempre animado, ubicado en el `EmptyState` del chat (donde antes vivía el `✦` estático). Reusa la técnica del demo de Pretext — brightness field + paleta tipográfica variable — pero en vez de simular partículas con atractores, pinta features faciales (ojos + boca + puntos de pensamiento) como splats elípticos en el field.
+
+### Implementación
+- `src/components/agent/AsciiFlow.tsx` — componente nuevo, ~230 líneas:
+  - **Paleta Pretext** (singleton cacheado): construida con `prepareWithSegments(ch, font)` sobre 6 variantes de Georgia (300/500/800 × normal/italic) × 70 glyphs. Cada char se mide en ancho y se estima brillo via canvas. Score = `2.5 · brightnessError + widthError / targetCellW`, igual que el demo original. 256 entradas HTML pre-renderizadas con clases `af-w{weight}`, `af-it`, `af-a{1..10}`.
+  - **Grid 22×6** (132×72px canvas), oversample 2× para muestreo de brillo más suave.
+  - **Stamps elípticos** con radios x/y separados — permite ojos cerrados (blink) como ovalos planos (`makeStamp(6, 0.6)`).
+  - **Painter** corre en `requestAnimationFrame`, limpia el field cada frame (face shape sin trails) y splatea features según mood:
+    - `smile`: dos ojos (`r=5,5`) + 7 dots de boca siguiendo `y = cy + (1 − t²) · 6` (arco hacia abajo).
+    - `thinking`: ojos suben 3px y derivan lateralmente, boca colapsa a una `o`, tres puntos de pensamiento suben sobre la cabeza con alpha pulsando en secuencia.
+  - **Animaciones siempre activas** (cumple "siempre animado"):
+    - Respiración: `sin(t · 0.0018) · 0.7` sobre y de todas las features.
+    - Sway lateral: `sin(t · 0.0009) · 0.5` sobre x.
+    - Parpadeo: ~150ms cerrado cada 4.5s (`blinkPhase < 0.035` del ciclo).
+  - **Mood vía ref**: el RAF lee `moodRef.current`, no se reinicia al cambiar mood — transición instantánea sin re-mount.
+  - **Reduced motion**: respeta `prefers-reduced-motion: reduce` (renderea un frame y para el loop).
+- `src/index.css` — agregadas clases `.af-box` (container con border accent + glow interno), `.af-row` (Georgia serif, color accent, proportional layout), `.af-w300/500/800`, `.af-it`, `.af-a2..a10` (opacity ramp).
+- `src/components/activity/ActivityLog.tsx` — `EmptyState` ahora recibe `status` y pasa `mood={status === "running" ? "thinking" : "smile"}` a `AsciiFlow`. Reemplaza la caja estática `w-12 h-12 rounded-2xl bg-accent/10` + emoji `✦`.
+
+### Por qué pretext es "evidente" aquí
+El demo original es la firma visual de Pretext (variable typographic ASCII). Reusando exactamente esa técnica (palette por `prepareWithSegments` + scoring brillo/ancho + spans con peso/italic/alpha variables), el logo del agente literalmente no se puede confundir con un emoji, SVG o canvas-renderer. Cada caracter se mide individualmente con la API de Pretext.
+
+### Trade-off pendiente (mood thinking)
+El `EmptyState` se desmonta apenas el log gana un mensaje (que sucede sincrónico con `submit`). En consecuencia la cara `thinking` solo es visible en una ventana de transición instantánea — en uso real prácticamente no se ve. El código está listo; falta una ubicación persistente (ej. al lado de "Agent" en el header, o como banner sobre la lista de mensajes) para que la mood reactiva sea útil. Se dejó sin hacer porque cambiaría la altura del header (~20px) — el usuario fue explícito en no afectar las proporciones del chat. Es candidato para un follow-up corto si la cara thinking termina siendo importante en el portfolio.
+
+### Iteraciones descartadas
+1. Primera versión usaba partículas con dos atractores (copia más fiel del demo). Visualmente era "blobs moviéndose" — el usuario lo describió como "se ven raros" a este tamaño chico. El field resolution (44×12) no daba para que los blobs leyeran como nada reconocible.
+2. Consideré poner una versión mini (24px) en el header del chat para que `thinking` fuera siempre visible. Requería re-tunear el grid (cols/font-size) y el layout del header crecía. Descartado para mantener proporciones.

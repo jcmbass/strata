@@ -204,3 +204,43 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * AsciiFlow — Pretext-driven ASCII flow field used as the agent "logo".
+ * Variable typographic weights/alphas mirror brightness in the simulation.
+ * See src/components/agent/AsciiFlow.tsx.
+ */
+.af-box {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: rgba(99, 102, 241, 0.06);
+  border: 1px solid rgba(99, 102, 241, 0.18);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+.af-row {
+  display: block;
+  width: fit-content;
+  margin-inline: auto;
+  white-space: pre;
+  font-family: Georgia, Palatino, "Times New Roman", serif;
+  font-size: 11px;
+  color: var(--color-accent);
+}
+.af-w300 { font-weight: 300; }
+.af-w500 { font-weight: 500; }
+.af-w800 { font-weight: 800; }
+.af-it   { font-style: italic; }
+.af-a2  { opacity: 0.18; }
+.af-a3  { opacity: 0.28; }
+.af-a4  { opacity: 0.38; }
+.af-a5  { opacity: 0.50; }
+.af-a6  { opacity: 0.62; }
+.af-a7  { opacity: 0.74; }
+.af-a8  { opacity: 0.84; }
+.af-a9  { opacity: 0.92; }
+.af-a10 { opacity: 1.00; }

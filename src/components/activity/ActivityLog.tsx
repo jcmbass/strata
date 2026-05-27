@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { useAgentContext } from "../../agent/AgentProvider";
 import type { AgentLogEntry, AgentStatus } from "../../agent/useAgent";
+import { AsciiFlow } from "../agent/AsciiFlow";
 
 // ---------------------------------------------------------------------------
 // Panel resize constants
@@ -185,12 +186,16 @@ function ErrorBubble({ content }: { content: string }) {
   );
 }
 
-function EmptyState({ onHint }: { onHint: (hint: string) => void }) {
+function EmptyState({
+  onHint,
+  status,
+}: {
+  onHint: (hint: string) => void;
+  status: AgentStatus;
+}) {
   return (
     <div className="flex-1 flex flex-col items-center justify-center gap-4 px-5 text-center">
-      <div className="w-12 h-12 rounded-2xl bg-accent/10 border border-accent/20 flex items-center justify-center">
-        <span className="text-accent text-xl">✦</span>
-      </div>
+      <AsciiFlow size={132} mood={status === "running" ? "thinking" : "smile"} />
       <div className="space-y-1">
         <p className="text-sm font-semibold text-text-primary">Strata Agent</p>
         <p className="text-xs text-text-muted leading-relaxed">
@@ -363,7 +368,7 @@ export function ActivityLog() {
       {/* Message list */}
       <div className="scrollbar-floating flex-1 overflow-y-auto px-3 py-3 space-y-3 scroll-smooth">
         {log.length === 0 ? (
-          <EmptyState onHint={handleHint} />
+          <EmptyState onHint={handleHint} status={status} />
         ) : (
           <>
             {groups.map((group, i) => {
