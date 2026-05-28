@@ -4,7 +4,7 @@ import { useDrag } from "../../hooks/useDrag";
 import { useResize } from "../../hooks/useResize";
 import { useCanvasDispatch, useCanvasState } from "../../context/CanvasContext";
 import { generateId } from "../../utils/id";
-import { useLogReflow, type SourceLogLine } from "../../pretext";
+import { useLogReflow, type SourceLogLine } from "../../pretext/useLogReflow";
 import { TechIcon } from "./TechIcon";
 import { TECH_META, detectTech } from "./cardTech";
 import { getTemplate, type LogLine } from "./cardLogs";
@@ -53,7 +53,7 @@ function StatusGlyph({
   if (state === "running") {
     return (
       <span
-        className="inline-flex items-center justify-center w-6 h-6 rounded-md"
+        className="inline-flex items-center justify-center size-6 rounded-md"
         style={{ background: `${color}22`, color }}
         aria-label="Running"
       >
@@ -68,7 +68,7 @@ function StatusGlyph({
   if (state === "success") {
     return (
       <span
-        className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-success/15 text-success"
+        className="inline-flex items-center justify-center size-6 rounded-md bg-success/15 text-success"
         aria-label="Success"
       >
         <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden>
@@ -79,7 +79,7 @@ function StatusGlyph({
   }
   if (state === "failed") {
     return (
-      <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-error/15 text-error" aria-label="Failed">
+      <span className="inline-flex items-center justify-center size-6 rounded-md bg-error/15 text-error" aria-label="Failed">
         <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden>
           <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
         </svg>
@@ -92,7 +92,7 @@ function StatusGlyph({
       type="button"
       onClick={onPlay}
       onPointerDown={(e) => e.stopPropagation()}
-      className="focus-ring inline-flex items-center justify-center w-6 h-6 rounded-md border border-card-border text-text-muted hover:text-accent hover:border-accent/40 hover:bg-accent/10 transition-colors duration-150"
+      className="focus-ring inline-flex items-center justify-center size-6 rounded-md border border-card-border text-text-muted hover:text-accent hover:border-accent/40 hover:bg-accent/10 transition-colors duration-150"
       aria-label="Play stage"
       title="Play stage"
     >
@@ -167,11 +167,21 @@ export const Card = memo(function Card({ card }: CardProps) {
   const handleCardClick = useCallback(
     (e: React.MouseEvent) => {
       const target = e.target as HTMLElement;
-      if (target.closest('[role="slider"]') || target.closest("button")) return;
+      if (target.closest("[data-resize-handle]") || target.closest("button")) return;
       if (position.x !== dragStartPos.current.x || position.y !== dragStartPos.current.y) return;
       trySelectOrConnect();
     },
     [position, trySelectOrConnect]
+  );
+
+  const handleCardKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        trySelectOrConnect();
+      }
+    },
+    [trySelectOrConnect]
   );
 
   const handlePlay = useCallback(
@@ -244,7 +254,14 @@ export const Card = memo(function Card({ card }: CardProps) {
         : "idle";
 
   return (
-    <div
+    // A pipeline card is an intentionally selectable canvas widget living
+    // inside role="application" (the canvas), where custom keyboard/pointer
+    // interaction is expected. It can't be a single <button> because it
+    // contains its own controls (play button, resize handles) — nesting
+    // buttons is invalid — so it stays a labelled region that is Tab-focusable
+    // and Enter/Space-selectable.
+    // oxlint-disable-next-line react-doctor/no-noninteractive-element-interactions
+    <section
       className={`absolute rounded-xl border shadow-lg overflow-hidden transition-colors duration-150 ${
         isQueued ? "is-queued " : ""
       }${
@@ -263,9 +280,13 @@ export const Card = memo(function Card({ card }: CardProps) {
         height: size.height,
         animation: "card-appear 0.22s ease-out both",
       }}
-      role="region"
+      // Focusable so keyboard users can Tab to a card and select it (Enter/Space) —
+      // see the onKeyDown handler. Justified for this interactive canvas widget.
+      // oxlint-disable-next-line react-doctor/no-noninteractive-tabindex
+      tabIndex={0}
       aria-label={`${title} pipeline stage (${techMeta.label}). ${connectedTo.length} connections. Status: ${runState}.`}
       onClick={handleCardClick}
+      onKeyDown={handleCardKeyDown}
     >
       {/* Header — drag handle */}
       <div
@@ -274,12 +295,10 @@ export const Card = memo(function Card({ card }: CardProps) {
         onPointerDown={onHeaderPointerDown}
         onPointerMove={drag.onPointerMove}
         onPointerUp={drag.onPointerUp}
-        role="heading"
-        aria-level={3}
       >
         <TechIcon tech={tech} size={16} />
         <div className="flex-1 min-w-0">
-          <div className="text-sm font-medium text-text-primary truncate select-none">{title}</div>
+          <h3 className="text-sm font-medium text-text-primary truncate select-none">{title}</h3>
           <div className="text-[10px] text-text-muted leading-none select-none">{techMeta.label}</div>
         </div>
         <StatusGlyph state={runState} color={techMeta.color} onPlay={handlePlay} />
@@ -332,7 +351,7 @@ export const Card = memo(function Card({ card }: CardProps) {
         {runState === "idle" && visibleLines.length === 0 && (
           <div
             className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-text-muted/70 italic select-none pointer-events-none whitespace-nowrap"
-            style={{ fontSize: 11 }}
+            style={{ fontSize: 12 }}
           >
             press ▶ to simulate this step
           </div>
@@ -345,7 +364,7 @@ export const Card = memo(function Card({ card }: CardProps) {
         style={{ height: FOOTER_HEIGHT }}
       >
         <span className="flex items-center gap-1.5">
-          <span className="w-1 h-1 rounded-full" style={{ background: techMeta.color, opacity: 0.7 }} />
+          <span className="size-1 rounded-full" style={{ background: techMeta.color, opacity: 0.7 }} />
           {techMeta.label}
         </span>
         <span className="font-mono">{durationLabel}</span>
@@ -354,14 +373,14 @@ export const Card = memo(function Card({ card }: CardProps) {
       {(["nw", "ne", "sw", "se"] as const).map((corner) => (
         <div
           key={corner}
-          className={`absolute h-3 w-3 rounded-sm border border-card-border bg-card-bg hover:border-accent hover:bg-accent transition-colors cursor-${corner}-resize`}
+          className={`absolute size-3 rounded-sm border border-card-border bg-card-bg hover:border-accent hover:bg-accent transition-colors cursor-${corner}-resize`}
           style={
             corner === "nw" || corner === "ne"
               ? { top: -4, [corner === "nw" ? "left" : "right"]: -4 }
               : { bottom: -4, [corner === "sw" ? "left" : "right"]: -4 }
           }
           aria-label={`Resize from ${corner} corner`}
-          role="slider"
+          data-resize-handle
           tabIndex={-1}
           onPointerDown={(e) =>
             resize.onPointerDown(e, corner as "nw" | "ne" | "sw" | "se", size, position)
@@ -370,6 +389,6 @@ export const Card = memo(function Card({ card }: CardProps) {
           onPointerUp={resize.onPointerUp}
         />
       ))}
-    </div>
+    </section>
   );
 });

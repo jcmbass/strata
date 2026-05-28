@@ -126,7 +126,7 @@ export function useTextReflow(
         }
 
         // Sort slots left to right for natural reading order
-        const orderedSlots = [...slots].sort((a, b) => a.left - b.left);
+        const orderedSlots = slots.toSorted((a, b) => a.left - b.left);
 
         for (const slot of orderedSlots) {
           const slotWidth = slot.right - slot.left;

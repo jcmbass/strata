@@ -87,8 +87,14 @@ export function useCardRunner(
   }, [clearTimers, cardId, dispatch, scheduleStream]);
 
   // External run triggers (pipeline orchestrator) flip runState to "running"
-  // without going through play() — kick the simulation in that case.
+  // via a global-reducer dispatch — NOT through this hook's play(). From this
+  // hook's perspective the canvas reducer is an external store, so reacting to
+  // its runState transitions in an Effect is the correct "synchronize with an
+  // external system" pattern (see react.dev/learn/you-might-not-need-an-effect,
+  // the external-store exception). The state writes here START the simulation;
+  // they are not derived/mirrored state, so the heuristic warnings don't apply.
   const lastSeenRunState = useRef<RunState>(runState);
+  /* oxlint-disable react-doctor/no-chain-state-updates, react-doctor/no-adjust-state-on-prop-change, react-doctor/no-derived-state, react-doctor/no-event-handler */
   useEffect(() => {
     if (lastSeenRunState.current === runState) return;
     if (runState === "running" && visibleLines.length === 0) {
@@ -99,6 +105,7 @@ export function useCardRunner(
     }
     lastSeenRunState.current = runState;
   }, [runState, scheduleStream, clearTimers, visibleLines.length]);
+  /* oxlint-enable react-doctor/no-chain-state-updates, react-doctor/no-adjust-state-on-prop-change, react-doctor/no-derived-state, react-doctor/no-event-handler */
 
   useEffect(() => () => clearTimers(), [clearTimers]);
 

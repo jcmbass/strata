@@ -1,0 +1,8 @@
+# Delay installing newly-published versions until they've had time to be
+# vetted — a published-then-unpublished malware window is typically hours.
+# 10080 minutes = 7 days.
+minimumReleaseAge: 10080
+
+# Reject packages whose trust signals (provenance, signatures) weaken between
+# updates, rather than silently accepting the downgrade.
+trustPolicy: no-downgrade

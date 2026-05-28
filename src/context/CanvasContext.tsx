@@ -1,4 +1,4 @@
-import { createContext, useContext, useReducer, type ReactNode, type Dispatch } from "react";
+import { createContext, use, useReducer, type ReactNode, type Dispatch } from "react";
 import type { CanvasState, Position, CardData, Connection, RunState, TechKey, CustomLogLine } from "../types";
 
 type CanvasAction =
@@ -172,13 +172,13 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
 }
 
 export function useCanvasState() {
-  const ctx = useContext(CanvasCtx);
+  const ctx = use(CanvasCtx);
   if (!ctx) throw new Error("useCanvasState must be used within CanvasProvider");
   return ctx;
 }
 
 export function useCanvasDispatch() {
-  const ctx = useContext(CanvasDispatchCtx);
+  const ctx = use(CanvasDispatchCtx);
   if (!ctx) throw new Error("useCanvasDispatch must be used within CanvasProvider");
   return ctx;
 }

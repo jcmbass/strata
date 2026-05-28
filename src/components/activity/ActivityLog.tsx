@@ -61,14 +61,14 @@ function StatusPill({ status }: { status: AgentStatus }) {
   if (status === "running") {
     return (
       <span className="flex items-center gap-1.5 text-xs text-accent font-medium transition-colors duration-200">
-        <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse" />
+        <span className="size-1.5 rounded-full bg-accent animate-pulse" />
         Running
       </span>
     );
   }
   return (
     <span className="flex items-center gap-1.5 text-xs text-error font-medium transition-colors duration-200">
-      <span className="w-1.5 h-1.5 rounded-full bg-error" />
+      <span className="size-1.5 rounded-full bg-error" />
       Error
     </span>
   );
@@ -110,17 +110,17 @@ function AssistantBubble({
 
   return (
     <div className="flex gap-2 items-start">
-      <div className="mt-1 flex-shrink-0 w-5 h-5 rounded-full bg-accent/15 border border-accent/30 flex items-center justify-center">
-        <span className="text-accent" style={{ fontSize: 10 }}>✦</span>
+      <div className="mt-1 flex-shrink-0 size-5 rounded-full bg-accent/15 border border-accent/30 flex items-center justify-center">
+        <span className="text-accent" style={{ fontSize: 12 }}>✦</span>
       </div>
       <div className="flex-1 min-w-0 pt-0.5">
         {isJsonOps ? (
           <p className="text-sm text-text-muted italic leading-relaxed flex items-center gap-1.5">
             Designing pipeline
             <span className="flex gap-0.5">
-              <span className="w-1 h-1 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: "0ms" }} />
-              <span className="w-1 h-1 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: "120ms" }} />
-              <span className="w-1 h-1 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: "240ms" }} />
+              <span className="size-1 rounded-full bg-text-muted animate-dot-pulse" style={{ animationDelay: "0ms" }} />
+              <span className="size-1 rounded-full bg-text-muted animate-dot-pulse" style={{ animationDelay: "120ms" }} />
+              <span className="size-1 rounded-full bg-text-muted animate-dot-pulse" style={{ animationDelay: "240ms" }} />
             </span>
           </p>
         ) : content ? (
@@ -132,9 +132,9 @@ function AssistantBubble({
           <span className="text-sm text-text-muted">
             {isStreaming ? (
               <span className="flex gap-0.5 items-center">
-                <span className="w-1 h-1 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: "0ms" }} />
-                <span className="w-1 h-1 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: "120ms" }} />
-                <span className="w-1 h-1 rounded-full bg-text-muted animate-bounce" style={{ animationDelay: "240ms" }} />
+                <span className="size-1 rounded-full bg-text-muted animate-dot-pulse" style={{ animationDelay: "0ms" }} />
+                <span className="size-1 rounded-full bg-text-muted animate-dot-pulse" style={{ animationDelay: "120ms" }} />
+                <span className="size-1 rounded-full bg-text-muted animate-dot-pulse" style={{ animationDelay: "240ms" }} />
               </span>
             ) : null}
           </span>
@@ -159,7 +159,7 @@ function StepRow({ call, result }: { call: AgentLogEntry; result?: AgentLogEntry
           {[0, 120, 240].map((d) => (
             <span
               key={d}
-              className="w-0.5 h-0.5 rounded-full bg-text-muted animate-bounce"
+              className="size-0.5 rounded-full bg-text-muted animate-dot-pulse"
               style={{ animationDelay: `${d}ms` }}
             />
           ))}
@@ -206,6 +206,7 @@ function EmptyState({
         {HINTS.map((hint) => (
           <button
             key={hint}
+            type="button"
             onClick={() => onHint(hint)}
             className="focus-ring text-left text-xs text-text-muted hover:text-text-secondary border border-card-border hover:border-accent/30 hover:bg-accent/5 rounded-xl px-3 py-2 transition-colors duration-150"
           >
@@ -330,19 +331,21 @@ export function ActivityLog() {
   const canSubmit = input.trim().length > 0 && status !== "running";
 
   return (
-    <div
+    <aside
       className="absolute right-0 top-0 bottom-0 z-30 flex flex-col border-l border-card-border bg-canvas-elevated/95 backdrop-blur-sm"
       style={{ width: panelWidth }}
-      role="complementary"
       aria-label="Strata Agent chat panel"
     >
-      {/* Resize handle */}
+      {/* Resize handle. role="separator" + aria-orientation is the standard
+          ARIA pattern for a draggable split-pane divider; <hr> is a static
+          thematic break and doesn't fit an interactive resizer. */}
       <div
         className="absolute left-0 top-0 bottom-0 w-1.5 cursor-col-resize hover:bg-accent/20 transition-colors z-10"
         onPointerDown={onResizeDown}
         onPointerMove={onResizeMove}
         onPointerUp={onResizeUp}
         aria-label="Resize panel"
+        // oxlint-disable-next-line react-doctor/prefer-tag-over-role
         role="separator"
         aria-orientation="vertical"
         tabIndex={-1}
@@ -356,6 +359,7 @@ export function ActivityLog() {
         </div>
         {status === "running" && (
           <button
+            type="button"
             onClick={abort}
             className="focus-ring text-xs text-text-muted hover:text-text-primary border border-card-border hover:border-accent/30 rounded-lg px-2 py-1 transition-colors duration-150"
             aria-label="Abort agent"
@@ -366,7 +370,7 @@ export function ActivityLog() {
       </div>
 
       {/* Message list */}
-      <div className="scrollbar-floating flex-1 overflow-y-auto px-3 py-3 space-y-3 scroll-smooth">
+      <div className="scrollbar-floating flex-1 overflow-y-auto p-3 space-y-3 scroll-smooth">
         {log.length === 0 ? (
           <EmptyState onHint={handleHint} status={status} />
         ) : (
@@ -421,9 +425,10 @@ export function ActivityLog() {
             aria-label="Message input"
           />
           <button
+            type="button"
             onClick={status === "running" ? abort : handleSubmit}
             disabled={status !== "running" && !canSubmit}
-            className={`focus-ring flex-shrink-0 w-9 h-9 rounded-xl flex items-center justify-center transition-colors duration-150 ${
+            className={`focus-ring flex-shrink-0 size-9 rounded-xl flex items-center justify-center transition-colors duration-150 ${
               status === "running"
                 ? "bg-error/20 border border-error/40 text-error hover:bg-error/30"
                 : canSubmit
@@ -443,6 +448,6 @@ export function ActivityLog() {
           Enter to send · Shift+Enter for newline · Esc to abort
         </p>
       </div>
-    </div>
+    </aside>
   );
 }

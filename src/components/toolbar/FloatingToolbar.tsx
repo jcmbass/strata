@@ -44,12 +44,14 @@ export function FloatingToolbar() {
 
   useEffect(() => {
     if (!toolbarVisible) return;
+    // Dispatch directly (its identity is stable) instead of closing over the
+    // `hide` callback, so the listener isn't re-subscribed on every render.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") hide();
+      if (e.key === "Escape") dispatch({ type: "HIDE_TOOLBAR" });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toolbarVisible, hide]);
+  }, [toolbarVisible, dispatch]);
 
   if (!toolbarVisible || !toolbarPosition) return null;
 
@@ -90,6 +92,7 @@ export function FloatingToolbar() {
           return (
             <button
               key={action}
+              type="button"
               className={`flex w-full items-center gap-3 px-3 py-1.5 text-left text-sm transition-colors ${
                 disabled
                   ? "text-text-muted cursor-not-allowed"

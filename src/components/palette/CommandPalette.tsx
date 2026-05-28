@@ -86,9 +86,15 @@ export function CommandPalette() {
   if (!open) return null;
 
   return (
+    // Backdrop click-to-close. The backdrop isn't focusable; Esc-to-close is
+    // handled by the global keydown listener in this component's effect.
+    // oxlint-disable-next-line react-doctor/click-events-have-key-events
     <div
       className="fixed inset-0 z-50 flex items-start justify-center pt-[18vh] bg-black/40 backdrop-blur-sm animate-fade-in"
       onClick={close}
+      // Modal dialog pattern. Native <dialog> would require imperative
+      // showModal()/close() that conflicts with cmdk's controlled rendering.
+      // oxlint-disable-next-line react-doctor/prefer-tag-over-role
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
@@ -144,12 +150,12 @@ export function CommandPalette() {
                   >
                     {cmd.accent ? (
                       <span
-                        className="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                        className="size-1.5 rounded-full flex-shrink-0"
                         style={{ background: cmd.accent }}
                         aria-hidden
                       />
                     ) : (
-                      <span className="w-1.5 h-1.5 rounded-full bg-text-muted/30 flex-shrink-0" aria-hidden />
+                      <span className="size-1.5 rounded-full bg-text-muted/30 flex-shrink-0" aria-hidden />
                     )}
                     <span className="flex-1 truncate">{cmd.label}</span>
                     {cmd.hint && (

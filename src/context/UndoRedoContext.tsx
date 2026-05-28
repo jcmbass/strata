@@ -1,6 +1,6 @@
 import {
   createContext,
-  useContext,
+  use,
   useReducer,
   useCallback,
   type ReactNode,
@@ -104,7 +104,7 @@ export function UndoRedoProvider({ children }: { children: ReactNode }) {
 }
 
 export function useUndoRedo() {
-  const ctx = useContext(UndoRedoCtx);
+  const ctx = use(UndoRedoCtx);
   if (!ctx)
     throw new Error("useUndoRedo must be used within UndoRedoProvider");
   return ctx;

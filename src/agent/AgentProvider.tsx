@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, type ReactNode, type RefObject } from "react";
+import { createContext, use, useRef, type ReactNode, type RefObject } from "react";
 import { useAgent, type AgentStatus, type AgentLogEntry } from "./useAgent";
 
 interface AgentContextValue {
@@ -24,7 +24,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 }
 
 export function useAgentContext(): AgentContextValue {
-  const ctx = useContext(AgentContext);
+  const ctx = use(AgentContext);
   if (!ctx) throw new Error("useAgentContext must be used within AgentProvider");
   return ctx;
 }

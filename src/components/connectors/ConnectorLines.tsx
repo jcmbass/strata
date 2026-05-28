@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useCanvasState } from "../../context/CanvasContext";
-import type { CardData, Connection } from "../../types";
+import type { CardData } from "../../types";
 
 function getCardCenter(card: CardData): { x: number; y: number } {
   return {
@@ -40,24 +40,19 @@ export const ConnectorLines = memo(function ConnectorLines() {
   const { cards, connections, selectedCardId } = useCanvasState();
 
   const lines = useMemo(() => {
-    return connections
-      .map((conn) => {
-        const from = cards.find((c) => c.id === conn.fromCardId);
-        const to = cards.find((c) => c.id === conn.toCardId);
-        if (!from || !to) return null;
+    const byId = new Map(cards.map((c) => [c.id, c]));
+    return connections.flatMap((conn) => {
+      const from = byId.get(conn.fromCardId);
+      const to = byId.get(conn.toCardId);
+      if (!from || !to) return [];
 
-        const fromCenter = getCardCenter(from);
-        const toCenter = getCardCenter(to);
-        const start = getEdgePoint(fromCenter, toCenter, from);
-        const end = getEdgePoint(toCenter, fromCenter, to);
+      const fromCenter = getCardCenter(from);
+      const toCenter = getCardCenter(to);
+      const start = getEdgePoint(fromCenter, toCenter, from);
+      const end = getEdgePoint(toCenter, fromCenter, to);
 
-        return { conn, start, end };
-      })
-      .filter(Boolean) as {
-      conn: Connection;
-      start: { x: number; y: number };
-      end: { x: number; y: number };
-    }[];
+      return [{ conn, start, end }];
+    });
   }, [cards, connections]);
 
   // Track which connections are mid-draw so the first paint shows the line

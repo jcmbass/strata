@@ -129,12 +129,16 @@ export function useLogReflow<K extends string>(
   lineHeight: number,
   options?: ReflowOptions
 ): ReflowResult<K> {
-  // Stable identity for the indents array so a fresh `[]` literal each render
-  // doesn't bust the memo.
+  // Rebuild a stable options object keyed off the indent values so a fresh
+  // `[]`/object literal each render doesn't bust the memo, and every value the
+  // callback reads is an explicit, stable dependency.
   const indentsKey = options?.firstRowIndents?.join(",") ?? "";
+  const stableOptions = useMemo<ReflowOptions | undefined>(
+    () => (indentsKey ? { firstRowIndents: indentsKey.split(",").map(Number) } : undefined),
+    [indentsKey]
+  );
   return useMemo(
-    () => reflowLogLines(lines, font, containerWidth, lineHeight, options),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [lines, font, containerWidth, lineHeight, indentsKey]
+    () => reflowLogLines(lines, font, containerWidth, lineHeight, stableOptions),
+    [lines, font, containerWidth, lineHeight, stableOptions]
   );
 }

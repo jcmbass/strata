@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, use, useRef, useState, type ReactNode } from "react";
 import { useCanvasState, useCanvasDispatch } from "../../context/CanvasContext";
 import type { CardData, TechKey } from "../../types";
 import { detectTech } from "../cards/cardTech";
@@ -22,7 +22,10 @@ function buildRunWaves(cards: CardData[], edges: { from: string; to: string }[])
   }
 
   const waves: string[][] = [];
-  let frontier = cards.filter((c) => (indeg.get(c.id) ?? 0) === 0).map((c) => c.id);
+  let frontier = cards.reduce<string[]>((acc, c) => {
+    if ((indeg.get(c.id) ?? 0) === 0) acc.push(c.id);
+    return acc;
+  }, []);
   const visited = new Set<string>();
 
   while (frontier.length > 0) {
@@ -39,7 +42,10 @@ function buildRunWaves(cards: CardData[], edges: { from: string; to: string }[])
     frontier = next;
   }
 
-  const stragglers = cards.map((c) => c.id).filter((id) => !visited.has(id));
+  const stragglers = cards.reduce<string[]>((acc, c) => {
+    if (!visited.has(c.id)) acc.push(c.id);
+    return acc;
+  }, []);
   if (stragglers.length) waves.push(stragglers);
   return waves;
 }
@@ -73,6 +79,7 @@ export function PipelineRunnerProvider({ children }: { children: ReactNode }) {
 
     const edges = connections.map((c) => ({ from: c.fromCardId, to: c.toCardId }));
     const waves = buildRunWaves(cards, edges);
+    const cardById = new Map(cards.map((c) => [c.id, c]));
 
     const allQueued = waves.slice(1).flat();
     if (allQueued.length) dispatch({ type: "SET_QUEUED_CARDS", ids: allQueued });
@@ -83,9 +90,10 @@ export function PipelineRunnerProvider({ children }: { children: ReactNode }) {
       const remainingQueued = waves.slice(i + 1).flat();
       dispatch({ type: "SET_QUEUED_CARDS", ids: remainingQueued });
 
-      const cardObjs = wave
-        .map((id) => cards.find((c) => c.id === id))
-        .filter(Boolean) as CardData[];
+      const cardObjs = wave.flatMap((id) => {
+        const c = cardById.get(id);
+        return c ? [c] : [];
+      });
 
       for (const c of cardObjs) {
         dispatch({ type: "SET_CARD_RUN_STATE", id: c.id, runState: "running" });
@@ -97,6 +105,10 @@ export function PipelineRunnerProvider({ children }: { children: ReactNode }) {
           return pickDuration(tech, c.id);
         })
       );
+      // Waves are strictly sequential: wave i+1 must not start until the
+      // slowest card in wave i finishes (topological dependency). This await
+      // is intentionally serial — not a candidate for Promise.all.
+      // oxlint-disable-next-line react-doctor/async-await-in-loop
       await new Promise((r) => setTimeout(r, longest + 250));
     }
 
@@ -112,7 +124,7 @@ export function PipelineRunnerProvider({ children }: { children: ReactNode }) {
 }
 
 export function usePipelineRunner(): PipelineRunnerContextValue {
-  const ctx = useContext(PipelineRunnerContext);
+  const ctx = use(PipelineRunnerContext);
   if (!ctx) throw new Error("usePipelineRunner must be used within PipelineRunnerProvider");
   return ctx;
 }

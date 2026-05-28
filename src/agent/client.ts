@@ -49,6 +49,9 @@ export async function streamChat(
 
   try {
     while (true) {
+      // Reading an SSE stream is inherently sequential — each read() yields the
+      // next chunk as it arrives. There is nothing to parallelize here.
+      // oxlint-disable-next-line react-doctor/async-await-in-loop
       const { done, value } = await reader.read();
       if (done) break;
 

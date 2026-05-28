@@ -8,6 +8,9 @@ export function DrawboardCanvas() {
   const { cards, connectingFromId } = useCanvasState();
   const dispatch = useCanvasDispatch();
   const { canvasTransform, handlers } = useCanvasControls();
+  // Pull the keyboard handler out of the spread so it's statically visible
+  // alongside onClick (pairs the click affordance with a key listener).
+  const { onKeyDown, ...pointerHandlers } = handlers;
 
   const handleCanvasClick = (e: React.MouseEvent) => {
     if (e.target !== e.currentTarget) return; // Ignore clicks on cards / children
@@ -25,7 +28,8 @@ export function DrawboardCanvas() {
       role="application"
       aria-label="Strata workflow canvas. Middle-click or press Space+drag to pan. Scroll to zoom. Right-click for toolbar."
       onClick={handleCanvasClick}
-      {...handlers}
+      onKeyDown={onKeyDown}
+      {...pointerHandlers}
     >
       <svg className="absolute inset-0 pointer-events-none" aria-hidden="true">
         <defs>
@@ -43,7 +47,7 @@ export function DrawboardCanvas() {
       </svg>
 
       <div
-        className="absolute top-0 left-0 w-0 h-0"
+        className="absolute top-0 left-0 size-0"
         style={{ transform: canvasTransform, transformOrigin: "0 0" }}
       >
         <ConnectorLines />
@@ -53,7 +57,7 @@ export function DrawboardCanvas() {
         ))}
       </div>
 
-      {/* Empty-state hint lives OUTSIDE the zoom-transformed `w-0 h-0` group
+      {/* Empty-state hint lives OUTSIDE the zoom-transformed `size-0` group
           so its `left-1/2 top-1/2` resolves against the actual viewport. */}
       {cards.length === 0 && (
         <div

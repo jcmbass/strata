@@ -324,6 +324,10 @@ export function AsciiFlow({
       ref={boxRef}
       className="af-box"
       style={{ width: size, height: Math.round((size * (ROWS * LINE_HEIGHT)) / TARGET_ROW_W) + 8 }}
+      // A grid of weighted-glyph divs rendering an animated face — this is an
+      // image conveyed through text, so role="img" + aria-label is correct.
+      // There's no semantic HTML element for generated ASCII art.
+      // oxlint-disable-next-line react-doctor/prefer-tag-over-role
       role="img"
       aria-label={
         mood === "thinking"
