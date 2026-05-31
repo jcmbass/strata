@@ -1,16 +1,20 @@
+import { useCallback } from "react";
 import { useCanvasControls } from "../../hooks/useCanvasControls";
 import { useCanvasState, useCanvasDispatch } from "../../context/CanvasContext";
 import { Card } from "../cards/Card";
+import { CardEditor } from "../cards/CardEditor";
 import { ConnectorLines } from "../connectors/ConnectorLines";
 import { PipelineControls } from "./PipelineControls";
 
 export function DrawboardCanvas() {
-  const { cards, connectingFromId } = useCanvasState();
+  const { cards, connectingFromId, selectedCardId, editingCardId } = useCanvasState();
   const dispatch = useCanvasDispatch();
   const { canvasTransform, handlers } = useCanvasControls();
   // Pull the keyboard handler out of the spread so it's statically visible
   // alongside onClick (pairs the click affordance with a key listener).
-  const { onKeyDown, ...pointerHandlers } = handlers;
+  const { onKeyDown: canvasKeyDown, ...pointerHandlers } = handlers;
+
+  const editingCard = cards.find((c) => c.id === editingCardId) ?? null;
 
   const handleCanvasClick = (e: React.MouseEvent) => {
     if (e.target !== e.currentTarget) return; // Ignore clicks on cards / children
@@ -21,6 +25,30 @@ export function DrawboardCanvas() {
     }
   };
 
+  // E key: open manual editor for the selected card
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      const tag = (e.target as HTMLElement).tagName.toLowerCase();
+      const isEditable =
+        tag === "input" ||
+        tag === "textarea" ||
+        (e.target as HTMLElement).isContentEditable;
+
+      // Never let canvas shortcuts fire when a text field has focus
+      if (isEditable) return;
+
+      if ((e.key === "e" || e.key === "E") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (selectedCardId && editingCardId === null) {
+          dispatch({ type: "OPEN_CARD_EDITOR", id: selectedCardId });
+          e.preventDefault();
+          return;
+        }
+      }
+      canvasKeyDown(e);
+    },
+    [canvasKeyDown, selectedCardId, editingCardId, dispatch]
+  );
+
   return (
     <div
       className="absolute inset-0 bg-canvas outline-none"
@@ -28,7 +56,7 @@ export function DrawboardCanvas() {
       role="application"
       aria-label="Strata workflow canvas. Middle-click or press Space+drag to pan. Scroll to zoom. Right-click for toolbar."
       onClick={handleCanvasClick}
-      onKeyDown={onKeyDown}
+      onKeyDown={handleKeyDown}
       {...pointerHandlers}
     >
       <svg className="absolute inset-0 pointer-events-none" aria-hidden="true">
@@ -71,6 +99,8 @@ export function DrawboardCanvas() {
       )}
 
       <PipelineControls />
+
+      {editingCard && <CardEditor card={editingCard} />}
     </div>
   );
 }

@@ -31,6 +31,7 @@ interface BuildCommandsArgs {
   addCard: (card: CardData) => void;
   startConnecting: (id: string) => void;
   deleteCard: (id: string) => void;
+  openCardEditor: (id: string) => void;
   // agent context bindings
   agentStatus: "idle" | "running" | "done" | "error";
   abortAgent: () => void;
@@ -57,6 +58,7 @@ export function buildCommands(args: BuildCommandsArgs): PaletteCommand[] {
     addCard,
     startConnecting,
     deleteCard,
+    openCardEditor,
     agentStatus,
     abortAgent,
     clearAgentLog,
@@ -106,6 +108,17 @@ export function buildCommands(args: BuildCommandsArgs): PaletteCommand[] {
       disabled: !hasSelection,
       run: () => {
         if (selectedCardId) deleteCard(selectedCardId);
+      },
+    },
+    {
+      id: "stage.edit",
+      group: "stages",
+      label: "Edit selected stage",
+      hint: "E",
+      keywords: ["edit", "rename", "modify", "logs", "tech"],
+      disabled: !hasSelection,
+      run: () => {
+        if (selectedCardId) openCardEditor(selectedCardId);
       },
     },
 

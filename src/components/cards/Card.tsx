@@ -1,8 +1,9 @@
-import { memo, useCallback, useMemo, useRef, useEffect } from "react";
+import { memo, useCallback, useMemo, useRef, useEffect, useState } from "react";
 import type { CardData, TechKey } from "../../types";
 import { useDrag } from "../../hooks/useDrag";
 import { useResize } from "../../hooks/useResize";
 import { useCanvasDispatch, useCanvasState } from "../../context/CanvasContext";
+import { useUndoRedo } from "../../context/UndoRedoContext";
 import { generateId } from "../../utils/id";
 import { useLogReflow, type SourceLogLine } from "../../pretext/useLogReflow";
 import { TechIcon } from "./TechIcon";
@@ -69,6 +70,12 @@ const PLAY_ICON = (
   </svg>
 );
 
+const PENCIL_ICON = (
+  <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden>
+    <path d="M15.232 5.232l3.536 3.536M9 13l-4 1 1-4 9.5-9.5a2.5 2.5 0 013.536 3.536L9 13z" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 /* ── StatusGlyph ── */
 
 function StatusGlyph({
@@ -126,6 +133,7 @@ function StatusGlyph({
 export const Card = memo(function Card({ card }: CardProps) {
   const dispatch = useCanvasDispatch();
   const { viewport, selectedCardId, connectingFromId, queuedCardIds } = useCanvasState();
+  const { pushCommand } = useUndoRedo();
   const { id, position, size, title, connectedTo } = card;
 
   const tech: TechKey = card.tech ?? detectTech(title);
@@ -153,6 +161,42 @@ export const Card = memo(function Card({ card }: CardProps) {
 
   const drag = useDrag(handleDragEnd, viewport.scale);
   const resize = useResize(handleResize, viewport.scale);
+
+  // ── Inline title editing ──────────────────────────────────────────────────
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const titleInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (editingTitle) titleInputRef.current?.select();
+  }, [editingTitle]);
+
+  const startEditingTitle = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      setTitleDraft(title);
+      setEditingTitle(true);
+    },
+    [title]
+  );
+
+  const commitTitle = useCallback(() => {
+    const next = titleDraft.trim();
+    if (next && next !== title) {
+      const prev = title;
+      pushCommand({
+        execute: () => dispatch({ type: "UPDATE_CARD_TITLE", id, title: next }),
+        undo: () => dispatch({ type: "UPDATE_CARD_TITLE", id, title: prev }),
+        label: "Rename card",
+      });
+    }
+    setEditingTitle(false);
+  }, [titleDraft, title, id, dispatch, pushCommand]);
+
+  const cancelEditingTitle = useCallback(() => {
+    setEditingTitle(false);
+  }, []);
+  // ─────────────────────────────────────────────────────────────────────────
 
   const isSelected = selectedCardId === id;
   const isConnectingFrom = connectingFromId === id;
@@ -316,10 +360,45 @@ export const Card = memo(function Card({ card }: CardProps) {
       >
         <TechIcon tech={tech} size={16} />
         <div className="flex-1 min-w-0">
-          <h3 className="text-sm font-medium text-text-primary truncate select-none">{title}</h3>
+          {editingTitle ? (
+            <input
+              ref={titleInputRef}
+              type="text"
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={commitTitle}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") { e.preventDefault(); commitTitle(); }
+                if (e.key === "Escape") { e.preventDefault(); cancelEditingTitle(); }
+              }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="w-full rounded border border-accent/50 bg-transparent px-1 text-sm font-medium text-text-primary focus:outline-none"
+              aria-label="Edit stage title"
+            />
+          ) : (
+            <h3
+              className="text-sm font-medium text-text-primary truncate select-none"
+              onDoubleClick={startEditingTitle}
+              title="Double-click to rename"
+            >
+              {title}
+            </h3>
+          )}
           <div className="text-[10px] text-text-muted leading-none select-none">{techMeta.label}</div>
         </div>
         <StatusGlyph state={runState} color={techMeta.color} onPlay={handlePlay} />
+        {isSelected && !editingTitle && (
+          <button
+            type="button"
+            onClick={() => dispatch({ type: "OPEN_CARD_EDITOR", id })}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="focus-ring inline-flex items-center justify-center size-6 rounded-md border border-card-border text-text-muted hover:text-accent hover:border-accent/40 hover:bg-accent/10 transition-colors duration-150"
+            aria-label="Edit card"
+            title="Edit card"
+          >
+            {PENCIL_ICON}
+          </button>
+        )}
       </div>
 
       {/* Terminal body — absolutely positioned rows so Pretext owns the layout */}

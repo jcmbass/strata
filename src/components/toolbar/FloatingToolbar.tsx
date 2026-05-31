@@ -7,6 +7,7 @@ import type { ToolbarAction, CardData, TechKey } from "../../types";
 const ACTIONS: { action: ToolbarAction; label: string; shortcut: string }[] = [
     { action: "add-card", label: "Add Stage", shortcut: "A" },
     { action: "connect", label: "Connect", shortcut: "C" },
+    { action: "edit-card", label: "Edit", shortcut: "E" },
     { action: "ask-agent", label: "Edit Agent", shortcut: "R" },
     { action: "delete", label: "Delete", shortcut: "Del" },
 ];
@@ -70,6 +71,10 @@ export function FloatingToolbar() {
             if (selectedCardId) {
                 dispatch({ type: "START_CONNECTING", fromId: selectedCardId });
             }
+        } else if (action === "edit-card") {
+            if (selectedCardId) {
+                dispatch({ type: "OPEN_CARD_EDITOR", id: selectedCardId });
+            }
         } else if (action === "ask-agent") {
             if (selectedCardId) {
                 const card = cards.find((c) => c.id === selectedCardId);
@@ -97,7 +102,8 @@ export function FloatingToolbar() {
                 {ACTIONS.map(({ action, label, shortcut }) => {
                     const disabled =
                         (action === "delete" && !selectedCardId) ||
-                        (action === "connect" && !selectedCardId) || 
+                        (action === "connect" && !selectedCardId) ||
+                        (action === "edit-card" && !selectedCardId) ||
                         (action === "ask-agent" && !selectedCardId);
                     return (
                         <button

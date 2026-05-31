@@ -54,7 +54,7 @@ export interface CanvasViewport {
     scale: number;
 }
 
-export type ToolbarAction = "add-card" | "connect" | "ask-agent" | "delete";
+export type ToolbarAction = "add-card" | "connect" | "ask-agent" | "delete" | "edit-card";
 
 export interface CanvasState {
     cards: CardData[];
@@ -66,4 +66,6 @@ export interface CanvasState {
     toolbarVisible: boolean;
     /** Card IDs in the next pipeline wave (transient UI hint while a run is in flight). */
     queuedCardIds: string[];
+    /** ID of the card currently open in the manual editor panel. */
+    editingCardId: string | null;
 }

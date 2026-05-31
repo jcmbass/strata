@@ -57,6 +57,7 @@ export function CommandPalette() {
       addCard: (card) => canvasDispatch({ type: "ADD_CARD", card }),
       startConnecting: (id) => canvasDispatch({ type: "START_CONNECTING", fromId: id }),
       deleteCard: (id) => canvasDispatch({ type: "DELETE_CARD", id }),
+      openCardEditor: (id) => canvasDispatch({ type: "OPEN_CARD_EDITOR", id }),
       agentStatus: agent.status,
       abortAgent: agent.abort,
       clearAgentLog: agent.clearLog,

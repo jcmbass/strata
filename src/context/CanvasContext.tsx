@@ -24,7 +24,9 @@ type CanvasAction =
     | { type: "SET_CARD_RUN_STATE"; id: string; runState: RunState; durationMs?: number }
     | { type: "RESET_ALL_RUN_STATES" }
     | { type: "SET_QUEUED_CARDS"; ids: string[] }
-    | { type: "RESET_CANVAS"; state: CanvasState };
+    | { type: "RESET_CANVAS"; state: CanvasState }
+    | { type: "OPEN_CARD_EDITOR"; id: string }
+    | { type: "CLOSE_CARD_EDITOR" };
 
 const initialState: CanvasState = {
     cards: [],
@@ -35,6 +37,7 @@ const initialState: CanvasState = {
     toolbarPosition: null,
     toolbarVisible: false,
     queuedCardIds: [],
+    editingCardId: null,
 };
 
 function CanvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
@@ -103,6 +106,8 @@ function CanvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
                     state.selectedCardId === action.id ? null : state.selectedCardId,
                 connectingFromId:
                     state.connectingFromId === action.id ? null : state.connectingFromId,
+                editingCardId:
+                    state.editingCardId === action.id ? null : state.editingCardId,
             };
         case "ADD_CONNECTION": {
             const dup = state.connections.some(
@@ -153,6 +158,10 @@ function CanvasReducer(state: CanvasState, action: CanvasAction): CanvasState {
             return { ...state, queuedCardIds: action.ids };
         case "RESET_CANVAS":
             return action.state;
+        case "OPEN_CARD_EDITOR":
+            return { ...state, editingCardId: action.id, selectedCardId: action.id };
+        case "CLOSE_CARD_EDITOR":
+            return { ...state, editingCardId: null };
         default:
             return state;
     }
