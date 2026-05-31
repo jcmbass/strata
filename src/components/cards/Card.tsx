@@ -131,7 +131,7 @@ export const Card = memo(function Card({ card }: CardProps) {
   const tech: TechKey = card.tech ?? detectTech(title);
   const techMeta = TECH_META[tech];
   const runState = card.runState ?? "idle";
-  const isQueued = false;
+  const isQueued = runState === "idle" && queuedCardIds.includes(id);
   const { visibleLines, play } = useCardRunner(id, tech, runState, card.customLogs);
 
   const dragStartPos = useRef(position);
