@@ -193,43 +193,7 @@ function ErrorBubble({ content }: { content: string }) {
   );
 }
 
-function EmptyState({
-  onHint,
-  mood,
-  emptyChat,
-}: {
-  onHint: (hint: string) => void;
-  mood: AsciiFlowMood;
-  emptyChat: boolean;
-}) {
-  return (
-    <div className="flex-1 flex flex-col items-center justify-center gap-4 px-5 text-center">
-      <AsciiFlow mood={mood} />
-      {emptyChat &&
-        <>
-          <div className="space-y-1">
-            <p className="text-sm font-semibold text-text-primary">Strata Agent</p>
-            <p className="text-xs text-text-muted leading-relaxed">
-              Describe a pipeline and watch it build on the canvas
-            </p>
-          </div>
-          <div className="flex flex-col gap-1.5 w-full">
-            {HINTS.map((hint) => (
-              <button
-                key={hint}
-                type="button"
-                onClick={() => onHint(hint)}
-                className="focus-ring text-left text-xs text-text-muted hover:text-text-secondary border border-card-border hover:border-accent/30 hover:bg-accent/5 rounded-xl px-3 py-2 transition-colors duration-150"
-              >
-                {hint}
-              </button>
-            ))}
-          </div>
-        </>
-      }
-    </div>
-  );
-}
+
 
 // ---------------------------------------------------------------------------
 // Main component
@@ -412,9 +376,35 @@ export function ChatPanel() {
         )}
       </div>
 
+      {/* Agent face — always visible, outside the scroll area */}
+      <div className="flex-shrink-0 flex flex-col items-center gap-4 px-5 pt-4 pb-3 text-center border-b border-card-border/20">
+        <AsciiFlow mood={faceMood} />
+        {groups.length === 0 && (
+          <>
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-text-primary">Strata Agent</p>
+              <p className="text-xs text-text-muted leading-relaxed">
+                Describe a pipeline and watch it build on the canvas
+              </p>
+            </div>
+            <div className="flex flex-col gap-1.5 w-full">
+              {HINTS.map((hint) => (
+                <button
+                  key={hint}
+                  type="button"
+                  onClick={() => handleHint(hint)}
+                  className="focus-ring text-left text-xs text-text-muted hover:text-text-secondary border border-card-border hover:border-accent/30 hover:bg-accent/5 rounded-xl px-3 py-2 transition-colors duration-150"
+                >
+                  {hint}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
       {/* Message list */}
       <div className="scrollbar-floating flex-1 overflow-y-auto p-3 space-y-3 scroll-smooth">
-        <EmptyState onHint={handleHint} mood={faceMood} emptyChat={groups.length === 0} />
         {groups.map((group) => {
           if (group.kind === "step") {
             return <StepRow key={group.call.id} call={group.call} result={group.result} />;
