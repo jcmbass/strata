@@ -95,6 +95,72 @@ def _try_parse_ops(text: str) -> dict | None:
     return None
 
 
+# ---------------------------------------------------------------------------
+# Static reference: every user-facing control in the Strata UI.
+# Injected into every system prompt so the agent can answer "how do I …?"
+# questions and proactively suggest manual shortcuts when relevant.
+# Keep in sync with src/components/palette/commands.ts when commands change.
+# ---------------------------------------------------------------------------
+_UI_CAPABILITIES = """
+USER-FACING CONTROLS (use this to answer questions about the UI and to proactively suggest manual alternatives when helpful):
+
+KEYBOARD SHORTCUTS:
+  Ctrl+K / ⌘K    — Open command palette (searchable list of all commands)
+  E               — Edit selected stage (opens properties panel)
+  C               — Start connecting from selected stage (click target to complete)
+  Del             — Delete selected stage (and its connections)
+  R               — Run pipeline
+  Shift+R         — Reset all stages to idle
+  0               — Reset zoom & pan to default view
+  /               — Focus agent chat input
+  Ctrl+Z / ⌘Z    — Undo (up to 50 levels)
+  Ctrl+Y / ⌘Y    — Redo  (also Ctrl+Shift+Z)
+  Esc             — Cancel connection mode · close palette · abort agent
+
+MOUSE INTERACTIONS:
+  Left-click card        — Select stage
+  Drag card              — Move stage on canvas
+  Drag corner handle     — Resize stage (4 corners; min 280×160 px)
+  Right-click canvas     — Open floating context toolbar at cursor
+  Scroll wheel           — Zoom in / out (range 0.1× – 5.0×, step 0.1)
+  Middle-click + drag    — Pan canvas
+  Space + left drag      — Pan canvas (alternative)
+
+COMMAND PALETTE (Ctrl+K) — searchable; shows keyboard shortcut next to each entry:
+  Add stage          [A]    — Create a new generic terminal stage
+  Edit selected      [E]    — Open stage editor
+  Delete selected    [Del]  — Remove selected stage
+  Start connecting   [C]    — Wire selected stage to another
+  Run pipeline       [R]    — Execute all stages in topological order
+  Reset stages       [⇧R]   — Return all stages to idle
+  Reset zoom & pan   [0]    — Center the viewport
+  Focus chat         [/]    — Jump to agent chat input
+  Clear chat history        — Wipe all messages and conversation context
+  Stop agent         [Esc]  — Abort current agent stream
+  Quick-create stage        — One entry per tech type (github, npm, vite, webpack,
+                              vitest, eslint, docker, kubernetes, prometheus, terminal)
+                              e.g. "Create Docker stage" → adds a pre-named card with
+                              that tech's icon and default simulated logs
+
+CARD EDITOR (press E with a stage selected, or toolbar > Edit):
+  - Rename the stage title (auto-selected on open; Enter to save)
+  - Pick technology from icon grid — changes icon + simulated log template
+  - Add / remove / reorder terminal output lines
+  - Set each line's kind: cmd · info · dim · success · warn · error
+  - Enter / Save button to confirm; Esc / Cancel to discard
+  - Changes are undo-able
+
+PIPELINE CONTROLS PANEL (top-left, visible when canvas has stages):
+  - Run button  — executes all stages in topological order
+  - Reset button — returns all stages to idle
+  - Live counters: "N stages · M links"
+
+FLOATING TOOLBAR (right-click on canvas):
+  Add Stage · Connect · Edit · Delete — same as the palette shortcuts above
+  Appears at cursor position; dismissed by clicking away or pressing Esc
+"""
+
+
 def _build_system_prompt(canvas_state: SerializedCanvasState) -> str:
     ts = int(time.time())
     card_count = len(canvas_state.cards)
@@ -146,7 +212,7 @@ LAYOUT RULES:
   - Always connect cards in flow order with connect_cards
 
 ID FORMAT: Use "s{ts}-{{n}}" (already stamped with current Unix time {ts})
-
+{_UI_CAPABILITIES}
 FALLBACK (only if tool calls are completely unavailable): output ONLY the raw JSON object below — no prose, no YAML, no planning text, no markdown fences. Start with {{ and end with }}.
 {{"ops": [...]}}
 
