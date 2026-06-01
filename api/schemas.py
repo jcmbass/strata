@@ -21,7 +21,7 @@ TechKey = Literal[
 class CreateCardOp(BaseModel):
     op: Literal["create_card"]
     id: str
-    title: str
+    title: str = Field(max_length=200)
     x: float = 80
     y: float = 200
     width: float = 260
@@ -55,14 +55,14 @@ class MoveCardOp(BaseModel):
 class SetLabelOp(BaseModel):
     op: Literal["set_label"]
     id: str
-    title: str
+    title: str = Field(max_length=200)
 
 
 LogKind = Literal["cmd", "info", "dim", "success", "warn", "error"]
 
 
 class CustomLogLine(BaseModel):
-    text: str
+    text: str = Field(max_length=500)
     kind: LogKind = "info"
 
 
@@ -75,7 +75,7 @@ class UpdateCardOp(BaseModel):
 
     op: Literal["update_card"]
     id: str
-    title: str | None = None
+    title: Annotated[str, Field(max_length=200)] | None = None
     tech: TechKey | None = None
     custom_logs: list[CustomLogLine] | None = None
 
@@ -96,7 +96,7 @@ Op = Annotated[
 
 class SerializedCard(BaseModel):
     id: str
-    title: str
+    title: str = Field(max_length=200)
     x: float
     y: float
     width: float
@@ -115,8 +115,11 @@ class SerializedCanvasState(BaseModel):
 
 
 class ChatMessage(BaseModel):
-    role: Literal["user", "assistant", "system"]
-    content: str
+    # "system" is intentionally excluded — system prompts are built server-side only.
+    # Accepting a client-supplied system role would allow prompt injection via the
+    # message history.
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=4000)
 
 
 class ChatRequest(BaseModel):

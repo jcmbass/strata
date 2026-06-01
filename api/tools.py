@@ -134,9 +134,17 @@ TOOLS = [
 VALID_OPS = {"create_card", "delete_card", "connect_cards", "disconnect_cards", "move_card", "set_label", "update_card"}
 
 
+def _sanitize_title(t: str) -> str:
+    """Strip newlines from card titles before returning them in tool results."""
+    return t.replace("\n", " ").replace("\r", " ").strip()
+
+
 def execute_tool(name: str, args: dict, canvas_state: SerializedCanvasState) -> dict:
     if name == "get_state":
-        return {"success": True, "state": canvas_state.model_dump()}
+        state = canvas_state.model_dump()
+        for card in state.get("cards", []):
+            card["title"] = _sanitize_title(card["title"])
+        return {"success": True, "state": state}
 
     if name == "apply_canvas_ops":
         ops = args.get("ops", [])
