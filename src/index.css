@@ -159,6 +159,28 @@ body {
   background: transparent;
 }
 
+/*
+ * Markdown chat bubbles — .chat-md wraps ReactMarkdown output.
+ * When the data-streaming attribute is present the last paragraph
+ * gets a blinking cursor via ::after (reuses the cursor-blink keyframe).
+ */
+.chat-md {
+  /* reset any inherited margin collapse */
+  display: flow-root;
+}
+
+.chat-md[data-streaming] p:last-of-type::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 0.85em;
+  background: var(--color-accent);
+  border-radius: 1px;
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  animation: cursor-blink 0.9s step-start infinite;
+}
+
 /* Connector draw-in: line traces from source to target when a connection appears. */
 @keyframes connector-draw {
   from { stroke-dashoffset: var(--connector-len, 200); }
