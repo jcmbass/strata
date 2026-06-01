@@ -1,4 +1,7 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import ReactMarkdown from "react-markdown";
+import type { Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { useAgentContext } from "../../agent/AgentProvider";
 import type { AgentLogEntry, AgentStatus } from "../../agent/useAgent";
 import { AsciiFlow, type AsciiFlowMood } from "../agent/AscciFlow";
@@ -93,6 +96,100 @@ function UserBubble({ content, editingCardTitle }: { content: string; editingCar
   );
 }
 
+// ---------------------------------------------------------------------------
+// Markdown component map — defines how each element renders inside .chat-md.
+// Defined outside components so the reference is stable across renders.
+// ---------------------------------------------------------------------------
+const mdComponents: Components = {
+  // Headings are downsized for the narrow chat context
+  h1: ({ children }) => (
+    <p className="text-sm font-bold text-text-primary mt-3 mb-1 first:mt-0">{children}</p>
+  ),
+  h2: ({ children }) => (
+    <p className="text-sm font-bold text-text-primary mt-3 mb-1 first:mt-0">{children}</p>
+  ),
+  h3: ({ children }) => (
+    <p className="text-sm font-semibold text-text-primary mt-2 mb-0.5 first:mt-0">{children}</p>
+  ),
+  h4: ({ children }) => (
+    <p className="text-[11px] font-semibold text-text-muted uppercase tracking-wide mt-2 mb-0.5 first:mt-0">{children}</p>
+  ),
+  p: ({ children }) => (
+    <p className="text-sm text-text-secondary leading-relaxed mb-2 last:mb-0">{children}</p>
+  ),
+  strong: ({ children }) => (
+    <strong className="font-semibold text-text-primary">{children}</strong>
+  ),
+  em: ({ children }) => (
+    <em className="italic text-text-secondary">{children}</em>
+  ),
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      className="text-accent underline underline-offset-2 hover:text-accent/80 transition-colors"
+      target="_blank"
+      rel="noreferrer"
+    >
+      {children}
+    </a>
+  ),
+  code: ({ children, className }) => {
+    if (className?.startsWith("language-")) {
+      // Inside a fenced code block — styled by the <pre> wrapper
+      return <code className="font-mono text-xs text-text-secondary">{children}</code>;
+    }
+    // Inline code
+    return (
+      <code className="font-mono text-[0.9em] bg-accent/10 text-accent px-1 py-0.5 rounded">
+        {children}
+      </code>
+    );
+  },
+  pre: ({ children }) => (
+    <pre className="bg-card-bg border border-card-border rounded-lg p-3 overflow-x-auto my-2 text-xs font-mono">
+      {children}
+    </pre>
+  ),
+  ul: ({ children }) => (
+    <ul className="list-disc list-inside text-sm text-text-secondary space-y-0.5 mb-2 pl-1 last:mb-0">
+      {children}
+    </ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="list-decimal list-inside text-sm text-text-secondary space-y-0.5 mb-2 pl-1 last:mb-0">
+      {children}
+    </ol>
+  ),
+  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+  hr: () => <hr className="border-card-border my-3" />,
+  blockquote: ({ children }) => (
+    <blockquote className="border-l-2 border-accent/40 pl-3 text-text-muted italic text-sm my-2">
+      {children}
+    </blockquote>
+  ),
+  // GFM tables
+  table: ({ children }) => (
+    <div className="overflow-x-auto my-2">
+      <table className="w-full text-xs border-collapse">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => <thead>{children}</thead>,
+  tbody: ({ children }) => <tbody>{children}</tbody>,
+  tr: ({ children }) => (
+    <tr className="border-b border-card-border/50">{children}</tr>
+  ),
+  th: ({ children }) => (
+    <th className="text-left font-semibold text-text-primary px-2 py-1.5 border-b border-card-border text-[11px] uppercase tracking-wide">
+      {children}
+    </th>
+  ),
+  td: ({ children }) => (
+    <td className="text-text-secondary px-2 py-1.5 align-top border-b border-card-border/25">
+      {children}
+    </td>
+  ),
+};
+
 // Detects JSON-ops content that the fallback parser will absorb into a tool_call.
 // We hide it from the chat so the user sees friendly status rows instead of raw JSON.
 function looksLikeJsonOps(text: string): boolean {
@@ -131,10 +228,14 @@ function AssistantBubble({
             </span>
           </p>
         ) : content ? (
-          <p className="text-sm text-text-secondary leading-relaxed whitespace-pre-wrap break-words">
-            {content}
-            {isStreaming && <span className="cursor-blink" />}
-          </p>
+          <div
+            className="chat-md"
+            data-streaming={isStreaming ? "" : undefined}
+          >
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
+              {content}
+            </ReactMarkdown>
+          </div>
         ) : (
           <span className="text-sm text-text-muted">
             {isStreaming ? (
