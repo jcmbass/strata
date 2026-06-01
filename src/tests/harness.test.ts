@@ -9,13 +9,13 @@ import type { HarnessCallbacks } from "../agent/harness";
 // ---------------------------------------------------------------------------
 
 vi.mock("../agent/client", () => ({ streamChat: vi.fn() }));
-vi.mock("../agent/transaction", () => ({
+vi.mock("../agent/transactions", () => ({
   snapshot: vi.fn((s: CanvasState) => JSON.parse(JSON.stringify(s))),
   rollback: vi.fn(),
 }));
 
 import { streamChat } from "../agent/client";
-import { rollback } from "../agent/transaction";
+import { rollback } from "../agent/transactions";
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -26,6 +26,7 @@ const emptyCanvas: CanvasState = {
   connections: [],
   viewport: { offset: { x: 0, y: 0 }, scale: 1 },
   selectedCardId: null,
+  editingCardId: null,
   connectingFromId: null,
   toolbarPosition: null,
   toolbarVisible: false,

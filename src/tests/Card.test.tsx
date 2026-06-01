@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { CanvasProvider } from "../context/CanvasContext";
+import { UndoRedoProvider } from "../context/UndoRedoContext";
 import { Card } from "../components/cards/Card";
 import type { CardData } from "../types";
 
@@ -15,7 +16,9 @@ const mockCard: CardData = {
 function renderCard(card: CardData = mockCard) {
   return render(
     <CanvasProvider>
-      <Card card={card} />
+      <UndoRedoProvider>
+        <Card card={card} />
+      </UndoRedoProvider>
     </CanvasProvider>
   );
 }
