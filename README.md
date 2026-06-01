@@ -8,6 +8,7 @@ You type "CI/CD pipeline for Node.js with Docker and Kubernetes deploy" into the
 |---|---|
 | **Live demo** | [strata-two-chi.vercel.app](https://strata-two-chi.vercel.app) |
 | **Video walkthrough (ES)** | [Loom — español](https://www.loom.com/share/abd21309543947608d8e94d6e395ebe8) |
+| **Video walkthrough (EN)** | [Loom — English](https://www.loom.com/share/0d13f8b149d9447ba9c8801d8591b15b) |
 | **Stack** | React 19 · TypeScript · Vite · Tailwind v4 · FastAPI · `@chenglou/pretext` · `cmdk` · xAI Grok |
 | **Tests** | 32 Python · 52 TypeScript · 1 Playwright E2E |
 | **Code** | ~6.2k LOC across `src/` (React) + `api/` (FastAPI proxy) |
