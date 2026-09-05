@@ -1043,3 +1043,38 @@ El `EmptyState` se desmonta apenas el log gana un mensaje (que sucede sincrónic
 ### Iteraciones descartadas
 1. Primera versión usaba partículas con dos atractores (copia más fiel del demo). Visualmente era "blobs moviéndose" — el usuario lo describió como "se ven raros" a este tamaño chico. El field resolution (44×12) no daba para que los blobs leyeran como nada reconocible.
 2. Consideré poner una versión mini (24px) en el header del chat para que `thinking` fuera siempre visible. Requería re-tunear el grid (cols/font-size) y el layout del header crecía. Descartado para mantener proporciones.
+
+---
+
+## 2026-09-05 — Migración a Next.js App Router (F0-F6): cutover a producción sin downtime
+
+### Contexto
+Objetivo del plan (`docs/nextjs-migration/plan.md`): portar el frontend de Vite+React 19 SPA a Next.js App Router en el mismo repo y el mismo proyecto Vercel, sin tocar el backend FastAPI (`api/`), para poder afirmar con honestidad "Next.js en producción" en entrevistas. 6 fases (F0-F6), rama `nextjs-migration`, Vite siguió siendo la fuente de producción hasta F4.
+
+### Lo que se construyó
+- **Shell Next**: `app/layout.tsx` (metadata con title/favicon exactos de `index.html`) + `app/page.tsx` con `dynamic(() => import("../src/App"), { ssr: false })`. Este boundary es la decisión central: `@chenglou/pretext` mide texto en render (`useTextReflow`/`useLogReflow`/`useBubbleLayout` y `AsciiFlow.buildPalette`) y **explota sin DOM** durante el prerender de `next build` — no basta con `"use client"`.
+- **CSS**: `src/index.css` → `app/globals.css`-style import en el layout; el selector `#root` de las reglas de height se mantiene (compatible con ambos marcos durante la convivencia).
+- **Rewrites**: `next.config.ts` con rewrite condicional — dev proxy a `localhost:8000` (mismo rol que el viejo `server.proxy` de Vite), prod reenvía el subpath completo a la función Vercel.
+- **Tests portados**: `vitest.config.ts` nuevo (jsdom, sin `vite/client`), `playwright.config.ts` apuntando a `:3000` con `webServer: pnpm dev`. Las suites quedaron intactas porque `streamChat` hace `fetch` real del navegador — `page.route` sigue interceptando igual.
+- **Limpieza Vite (F5)**: fuera `index.html`, `src/main.tsx`, `vite.config.ts`, `tsconfig.node.json`, `tsconfig.app.json` (plegado en `tsconfig.json`), `tsconfig.e2e.json` (plegado también en F6), deps `vite`/`@vitejs/plugin-react`/`@tailwindcss/vite`. `vercel.json` quedó en `framework` + `functions` (maxDuration 60) + `rewrites`.
+- **Cutover (F4)**: deploy a producción desde la rama; `package.json` scripts → `next dev/build/start`.
+
+### Hallazgos de producción (lo que el plan no asumía)
+1. **Framework-null settings trap**: el preset de framework en Vercel decide qué bloques de `vercel.json` se respetan. Con framework detectado como Next, parte de la configuración pensada para Vite (output directory, etc.) se ignora silenciosamente — y a la inversa, dejar settings "heredados" de la era Vite puede pisar defaults de Next sin error visible. El síntoma fue comportamiento de routing que no cuadraba con ninguna de las dos configs por separado.
+2. **Los `rewrites` de `vercel.json` SÍ funcionan bajo Next** (contrario al riesgo #1 del plan): con `"framework": "nextjs"`, el rewrite `/api/agent/(.*)` → `/api/agent` se respetó en producción. Se mantuvieron ambos (vercel.json + next.config.ts) por defensa en profundidad; en dev el de `next.config.ts` es el que actúa.
+3. **El scope ASGI de la función preserva el path original**: la rewrite "aplana" a `/api/agent`, pero la función Python recibe el path original (`/api/agent/chat`) en el scope ASGI, así que las rutas FastAPI (`@app.post("/api/agent/chat")`, `@app.get("/api/agent/health")`) matchean sin cambios. Sin esto, cada subpath habría dado 404.
+
+### Verificación (cierre F6, sobre master)
+- `pnpm build` → 0 errores, rutas `/` y `/_not-found` estáticas ✅
+- `pnpm test` → 6 archivos, 52 tests ✅
+- `pnpm test:e2e` → 1 passed ✅
+- `pnpm lint` → 7 issues conocidos (6 errores, 1 warning; baseline pre-migración) ✅
+- `pnpm check:deps` → policy OK (next 16.3.2, edad ≥ 14 días) ✅
+- **Producción** (`strata-two-chi.vercel.app`): `GET /` → 200 con payload Next (`__next_f` en el HTML); `GET /api/agent/health` → 200; 1 POST real a `/api/agent/chat` con streaming SSE completo (tool_call → tool_result → token → done) ✅
+- e2e corrida contra producción (override temporal de baseURL, sin dev server) → 1 passed ✅
+- Merge `nextjs-migration` → master con merge commit (--no-ff, historial de fases preservado); sin push ni deploy manual (producción ya sirve este código vía branch deploy).
+
+### Bugs / decisiones de implementación
+- **`tsconfig.e2e.json` eliminado**: tras plegar `tsconfig.app.json` en F5 nadie lo referenciaba (Playwright type-checkea contra `@playwright/test` sin proyecto separado); `e2e/` vive ahora en el `include` del tsconfig raíz y `tsc --noEmit` lo valida.
+- **Clave `start` duplicada en `package.json`**: detectada en la auditoría de F5; pnpm tolera el JSON duplicado pero es ruido — dedupeada en F6.
+- **Prerender vs medición de texto**: el hallazgo central de la migración. Tres hooks de `src/pretext/` + `AsciiFlow.buildPalette` miden/dependen del DOM durante render; el guard server-side correcto no era `"use client"` sino `ssr: false` en la raíz de la app.
