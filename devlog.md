@@ -1078,3 +1078,32 @@ Objetivo del plan (`docs/nextjs-migration/plan.md`): portar el frontend de Vite+
 - **`tsconfig.e2e.json` eliminado**: tras plegar `tsconfig.app.json` en F5 nadie lo referenciaba (Playwright type-checkea contra `@playwright/test` sin proyecto separado); `e2e/` vive ahora en el `include` del tsconfig raíz y `tsc --noEmit` lo valida.
 - **Clave `start` duplicada en `package.json`**: detectada en la auditoría de F5; pnpm tolera el JSON duplicado pero es ruido — dedupeada en F6.
 - **Prerender vs medición de texto**: el hallazgo central de la migración. Tres hooks de `src/pretext/` + `AsciiFlow.buildPalette` miden/dependen del DOM durante render; el guard server-side correcto no era `"use client"` sino `ssr: false` en la raíz de la app.
+
+---
+
+## 2026-09-05 — Glifo persistente en el chat + pase de expresividad del rostro ASCII
+
+### Contexto
+La restauración del rostro denso (commit `9618bd2`) recuperó el componente pero no su ubicación: en el deploy del 2026-05-31 el glifo vivía en un **banner fijo** sobre la lista de mensajes; la migración lo dejó dentro de `EmptyState`, que se desmonta al primer mensaje del log. Resultado: el rostro desaparecía en cuanto el usuario escribía. Es exactamente el trade-off que la entrada del 2026-05-27 dejó documentado como pendiente.
+
+Fuente de verdad: se bajó el bundle del deploy `strata-rcq6cgjxh` (protegido por SSO; `vercel curl` hace el bypass) y se leyó el `ActivityLog` viejo. El banner era `flex-shrink-0 … border-b border-card-border/20` con `<AsciiFlow mood>` siempre montado y los hints sólo con log vacío. El mood se derivaba de `status` + `usePipelineRunner().isRunning` + un flag "acaba de terminar" de 3.2s.
+
+### Lo que se hizo
+- **`ActivityLog.tsx`**: `EmptyState` → `EmptyHints` (sólo título + hints). Nuevo banner persistente con `data-testid="agent-face-banner"`. Nuevo hook `useFaceMood` con la tabla de prioridades: running+prosa streaming → `talking`; running → `thinking`; pipeline corriendo → `excited`; agente/pipeline recién terminado (3.2s) → `happy`; error → `concerned`; textarea enfocado o con texto → `listening`; resto → `smile`. `talking` exige que la entrada del assistant sea la **última** del log: cuando aterriza un `tool_call` el agente trabaja, no habla.
+- **`AsciiFlow.tsx`** (geometría intacta: 42×26, caja 214×246):
+  - 2 moods nuevos: `listening` (pupilas bajan hacia el input, cejas arriba, cabeza ligeramente ladeada) y `talking` (boca que "chatea" con dos senos inconmensurables para que no parezca metrónomo).
+  - 3 parámetros nuevos en la tabla: `tilt` (rotación de todas las facciones alrededor del centro del rostro — el "hmm" de thinking, el caído de concerned), `browAsym` (una ceja arriba, otra abajo), `scan` (barrido de pupilas izq↔der mientras corre el pipeline).
+  - Micro-expresiones deterministas (hash, sin `Math.random` en render): parpadeo irregular 2.4–5.6s con ~20% de dobles, miradas rápidas (sacada 45%/frame, hold 450ms, retorno 15%/frame) cada 5–9s, "brow flash" de 260ms cada 8–14s (suprimido en concerned).
+  - "Pop" al cambiar de mood: escala 1.06 → 1.0 con decaimiento 0.82/frame, para que la transición se lea como reacción y no como morph lento.
+  - **Contraste**: gamma 0.8 sobre el brillo antes de elegir glifo y piso de opacidad 0.1 → 0.25; cejas 0.55 → 0.7, cuenca del ojo 0.3 → 0.38. Motivo: en pantalla real (Georgia ausente en Linux → Noto Serif) los medios tonos quedaban a 0.1–0.3 de opacidad y el rostro apenas se leía. Verificado con capturas a 2× del deploy viejo vs. el nuevo: mismos glifos base, facciones ahora legibles.
+  - Reduced motion: antes pintaba un frame y no volvía a reaccionar; ahora repinta un frame estático (sin pop, con `snap` al target) en cada cambio de mood.
+  - `moodRef.current = mood` salía en el lint como "ref during render" (error preexistente); ahora se sincroniza en un effect.
+- **`index.css`**: `.af-row` alineado al bundle viejo (9px/9px), `.af-e` y rampa `.af-a1..a10` completa (paridad; el componente sigue inlineando opacidad).
+- **Tests**: `src/tests/ActivityLog.test.tsx` nuevo (10 casos: rostro presente con log vacío y con mensajes, cada mood, celebración con fake timers). e2e amplía el happy-path: el rostro (`role=img`) sigue visible tras el primer mensaje y marca `data-mood="excited"` con el pipeline corriendo.
+
+### Verificación
+- `pnpm test` → 7 archivos, 62 tests ✅ · `pnpm test:e2e` → 1 passed ✅ · `pnpm build` ✅ · `pnpm lint` → 5 errores + 1 warning, todos preexistentes (baseline era 6+1; se corrigió el del ref).
+- QA visual con un mock SSE en `:8000` que emite tokens despacio (el proxy de `next dev` **bufferea SSE**, así que Playwright hizo `route.continue` directo al mock): capturas a 2× de smile / listening / thinking / talking / happy / excited / concerned y del panel completo tras enviar.
+
+### Hallazgo colateral (no tocado)
+El bundle del 31 de mayo también tenía la acción **"Edit Agent"** (`ask-agent`, `editingCardId`/`editingCardTitle` en el contexto del agente, chip "Editing: <card>" sobre el input). Nada de eso está en el repo actual: se perdió con el mismo deploy no comiteado. Candidato a restauración aparte.

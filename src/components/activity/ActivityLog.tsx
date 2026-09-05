@@ -1,7 +1,8 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { useAgentContext } from "../../agent/AgentProvider";
 import type { AgentLogEntry, AgentStatus } from "../../agent/useAgent";
-import { AsciiFlow } from "../agent/AsciiFlow";
+import { AsciiFlow, type AsciiFlowMood } from "../agent/AsciiFlow";
+import { usePipelineRunner } from "../canvas/PipelineRunnerContext";
 
 // ---------------------------------------------------------------------------
 // Panel resize constants
@@ -186,16 +187,9 @@ function ErrorBubble({ content }: { content: string }) {
   );
 }
 
-function EmptyState({
-  onHint,
-  status,
-}: {
-  onHint: (hint: string) => void;
-  status: AgentStatus;
-}) {
+function EmptyHints({ onHint }: { onHint: (hint: string) => void }) {
   return (
-    <div className="flex-1 flex flex-col items-center justify-center gap-4 px-5 text-center">
-      <AsciiFlow size={132} mood={status === "running" ? "thinking" : "smile"} />
+    <>
       <div className="space-y-1">
         <p className="text-sm font-semibold text-text-primary">Strata Agent</p>
         <p className="text-xs text-text-muted leading-relaxed">
@@ -214,8 +208,80 @@ function EmptyState({
           </button>
         ))}
       </div>
-    </div>
+    </>
   );
+}
+
+// How long the face keeps celebrating after the agent finishes or the
+// pipeline run completes before settling back to its resting smile.
+const CELEBRATE_MS = 3200;
+
+// ---------------------------------------------------------------------------
+// Face mood — the ASCII face lives in a banner that stays mounted for the
+// whole session (it is NOT part of the empty state), so its mood can track
+// the agent and the canvas in real time:
+//   running + assistant text streaming → talking
+//   running (waiting on tools / model)  → thinking
+//   pipeline running on the canvas      → excited
+//   agent just finished / run finished  → happy (for CELEBRATE_MS)
+//   agent error                         → concerned
+//   user typing or focused on the input → listening
+//   otherwise                           → smile
+// ---------------------------------------------------------------------------
+function useFaceMood({
+  status,
+  log,
+  lastAssistantId,
+  inputActive,
+}: {
+  status: AgentStatus;
+  log: AgentLogEntry[];
+  lastAssistantId: string | null;
+  inputActive: boolean;
+}): AsciiFlowMood {
+  const { isRunning: pipelineRunning } = usePipelineRunner();
+  const [celebrating, setCelebrating] = useState(false);
+  const prevPipelineRunning = useRef(false);
+  const prevStatus = useRef<AgentStatus>(status);
+
+  // Pipeline run finished → celebrate briefly.
+  useEffect(() => {
+    const wasRunning = prevPipelineRunning.current;
+    prevPipelineRunning.current = pipelineRunning;
+    if (!wasRunning || pipelineRunning) return;
+    setCelebrating(true);
+    const timer = setTimeout(() => setCelebrating(false), CELEBRATE_MS);
+    return () => clearTimeout(timer);
+  }, [pipelineRunning]);
+
+  // Agent turn finished successfully → celebrate briefly.
+  useEffect(() => {
+    const was = prevStatus.current;
+    prevStatus.current = status;
+    if (!(was === "running" && status === "done")) return;
+    setCelebrating(true);
+    const timer = setTimeout(() => setCelebrating(false), CELEBRATE_MS);
+    return () => clearTimeout(timer);
+  }, [status]);
+
+  if (status === "running") {
+    // Talking only while prose is actually arriving: the streaming assistant
+    // entry must be the newest thing in the log. Once a tool_call lands after
+    // it the agent is working, not speaking.
+    const last = log[log.length - 1];
+    const streamingText =
+      !!last &&
+      last.type === "assistant" &&
+      last.id === lastAssistantId &&
+      last.content.length > 0 &&
+      !looksLikeJsonOps(last.content);
+    return streamingText ? "talking" : "thinking";
+  }
+  if (pipelineRunning) return "excited";
+  if (celebrating) return "happy";
+  if (status === "error") return "concerned";
+  if (inputActive) return "listening";
+  return "smile";
 }
 
 // ---------------------------------------------------------------------------
@@ -225,6 +291,7 @@ function EmptyState({
 export function ActivityLog() {
   const [panelWidth, setPanelWidth] = useState(DEFAULT_WIDTH);
   const [input, setInput] = useState("");
+  const [inputFocused, setInputFocused] = useState(false);
 
   const isResizing = useRef(false);
   const startX = useRef(0);
@@ -269,6 +336,13 @@ export function ActivityLog() {
     }
     return null;
   }, [log]);
+
+  const mood = useFaceMood({
+    status,
+    log,
+    lastAssistantId,
+    inputActive: inputFocused || input.trim().length > 0,
+  });
 
   // Panel resize handlers
   const onResizeDown = useCallback(
@@ -369,11 +443,21 @@ export function ActivityLog() {
         )}
       </div>
 
+      {/* Face banner — stays mounted across the whole session so the mood can
+          react to the agent, the pipeline runner and the input. */}
+      <div
+        className={`flex-shrink-0 flex flex-col items-center gap-4 px-5 pt-4 text-center border-b border-card-border/20 ${
+          log.length === 0 ? "pb-3" : "pb-2"
+        }`}
+        data-testid="agent-face-banner"
+      >
+        <AsciiFlow mood={mood} />
+        {log.length === 0 && <EmptyHints onHint={handleHint} />}
+      </div>
+
       {/* Message list */}
       <div className="scrollbar-floating flex-1 overflow-y-auto p-3 space-y-3 scroll-smooth">
-        {log.length === 0 ? (
-          <EmptyState onHint={handleHint} status={status} />
-        ) : (
+        {log.length === 0 ? null : (
           <>
             {groups.map((group) => {
               if (group.kind === "step") {
@@ -417,6 +501,8 @@ export function ActivityLog() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
+            onFocus={() => setInputFocused(true)}
+            onBlur={() => setInputFocused(false)}
             placeholder={status === "running" ? "Agent is running…" : "Describe a pipeline…"}
             disabled={status === "running"}
             rows={1}
