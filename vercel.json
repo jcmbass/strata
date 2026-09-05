@@ -4,5 +4,8 @@
     "api/agent.py": {
       "maxDuration": 60
     }
-  }
+  },
+  "rewrites": [
+    { "source": "/api/agent/(.*)", "destination": "/api/agent" }
+  ]
 }
