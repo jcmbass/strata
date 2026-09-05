@@ -23,6 +23,18 @@ import { prepareWithSegments } from "@chenglou/pretext";
 //     depend on the .af-aN CSS rules that the interim stylesheet dropped
 // Pretext picks the glyph per cell from a palette built with
 // prepareWithSegments() so character weights/widths reflect brightness.
+//
+// 2026-09-05 expressiveness pass (geometry unchanged, still 42×26 / 214×246):
+//   - 2 new moods: `listening` (eyes drop toward the input while the user
+//     types) and `talking` (mouth chatters while assistant text streams)
+//   - 3 new mood params: `tilt` rotates every face part around the face
+//     centre (head tilt — the quizzical "hmm" of thinking, the droop of
+//     concerned), `browAsym` raises one brow and lowers the other, `scan`
+//     sweeps the pupils left↔right (excited = watching the pipeline run)
+//   - idle micro-expressions: irregular blink schedule with occasional
+//     double blinks, quick glances (saccade + hold + return), brow flashes
+//   - mood changes trigger a short "pop" (features scale 1.05 → 1.0) so a
+//     transition reads as a reaction, not a slow morph
 // ---------------------------------------------------------------------------
 
 const COLS = 42;
@@ -50,6 +62,9 @@ const WEIGHTS = [300, 500, 800] as const;
 const STYLES = ["normal", "italic"] as const;
 // The original painted at ~30fps instead of on every RAF tick.
 const FRAME_MIN_MS = 1000 / 30;
+// Brightness → glyph contrast curve (see buildPalette).
+const GAMMA = 0.8;
+const ALPHA_FLOOR = 0.25;
 
 type FontStyleVariant = (typeof STYLES)[number];
 type PaletteEntry = {
@@ -61,7 +76,7 @@ type PaletteEntry = {
 };
 type PaletteCell =
   | { empty: true }
-  | { empty: false; cls: string; char: string; alpha: number };
+  | { empty: false; cls: string; char: string; alpha: number }; // alpha ∈ [ALPHA_FLOOR, 1]
 
 // ---------------------------------------------------------------------------
 // Mood parameter table — every face part is positioned from these numbers.
@@ -69,7 +84,10 @@ type PaletteCell =
 // eyeOpen selects the eye rendering (closed lid < 0.14, squint arc < 0.62,
 // else open socket + pupil), lookX/lookY move the pupil, mouthCurve bends
 // the mouth arc (negative = frown), mouthOpen splats an "o" on top, cheek
-// lifts a highlight blob under the eyes.
+// lifts a highlight blob under the eyes. tilt rotates the whole face (radians,
+// positive = clockwise), browAsym raises the left brow and lowers the right
+// (the quizzical look), scan sweeps the pupils left↔right (px amplitude),
+// talk scales the mouth chatter (0 = still, 1 = full speech oscillation).
 // ---------------------------------------------------------------------------
 type MoodParams = {
   browInner: number;
@@ -83,6 +101,10 @@ type MoodParams = {
   mouthY: number;
   mouthW: number;
   cheek: number;
+  tilt: number;
+  browAsym: number;
+  scan: number;
+  talk: number;
 };
 
 const MOODS: Record<AsciiFlowMood, MoodParams> = {
@@ -98,6 +120,28 @@ const MOODS: Record<AsciiFlowMood, MoodParams> = {
     mouthY: 0,
     mouthW: 40,
     cheek: 0,
+    tilt: 0,
+    browAsym: 0,
+    scan: 0,
+    talk: 0,
+  },
+  // User is typing: attentive, eyes drop toward the input box below.
+  listening: {
+    browInner: -2,
+    browOuter: -2,
+    browY: -3,
+    eyeOpen: 1.05,
+    lookX: 0,
+    lookY: 5,
+    mouthCurve: 4,
+    mouthOpen: 0,
+    mouthY: 0,
+    mouthW: 30,
+    cheek: 0,
+    tilt: -0.05,
+    browAsym: 0,
+    scan: 0,
+    talk: 0,
   },
   thinking: {
     browInner: -5,
@@ -111,6 +155,28 @@ const MOODS: Record<AsciiFlowMood, MoodParams> = {
     mouthY: -2,
     mouthW: 18,
     cheek: 0,
+    tilt: 0.09,
+    browAsym: 3,
+    scan: 0,
+    talk: 0,
+  },
+  // Assistant text is streaming: relaxed brows, mouth chatters.
+  talking: {
+    browInner: -2,
+    browOuter: -1,
+    browY: -1,
+    eyeOpen: 1,
+    lookX: 0,
+    lookY: 1,
+    mouthCurve: 4,
+    mouthOpen: 5,
+    mouthY: 0,
+    mouthW: 34,
+    cheek: 0.15,
+    tilt: 0,
+    browAsym: 0,
+    scan: 0,
+    talk: 1,
   },
   happy: {
     browInner: -3,
@@ -124,6 +190,10 @@ const MOODS: Record<AsciiFlowMood, MoodParams> = {
     mouthY: 2,
     mouthW: 50,
     cheek: 0.7,
+    tilt: 0,
+    browAsym: 0,
+    scan: 0,
+    talk: 0,
   },
   concerned: {
     browInner: -7,
@@ -132,12 +202,17 @@ const MOODS: Record<AsciiFlowMood, MoodParams> = {
     eyeOpen: 1.05,
     lookX: 0,
     lookY: 3,
-    mouthCurve: -7,
+    mouthCurve: -9,
     mouthOpen: 0,
-    mouthY: 4,
+    mouthY: 5,
     mouthW: 34,
     cheek: 0,
+    tilt: -0.07,
+    browAsym: 0,
+    scan: 0,
+    talk: 0,
   },
+  // Pipeline is running on the canvas: wide eyes sweeping across the stages.
   excited: {
     browInner: -4,
     browOuter: -3,
@@ -150,10 +225,40 @@ const MOODS: Record<AsciiFlowMood, MoodParams> = {
     mouthY: 0,
     mouthW: 38,
     cheek: 0.3,
+    tilt: 0,
+    browAsym: 0,
+    scan: 6,
+    talk: 0,
   },
 };
 
-export type AsciiFlowMood = "smile" | "thinking" | "happy" | "concerned" | "excited";
+export type AsciiFlowMood =
+  | "smile"
+  | "listening"
+  | "thinking"
+  | "talking"
+  | "happy"
+  | "concerned"
+  | "excited";
+
+const MOOD_LABELS: Record<AsciiFlowMood, string> = {
+  smile: "Strata Agent — smiling face",
+  listening: "Strata Agent — listening face",
+  thinking: "Strata Agent — thinking face",
+  talking: "Strata Agent — talking face",
+  happy: "Strata Agent — happy face",
+  concerned: "Strata Agent — concerned face",
+  excited: "Strata Agent — watching the pipeline run",
+};
+
+// Deterministic hash → [0, 1). Drives the irregular blink / glance / brow
+// schedules so the face never loops visibly, without pulling Math.random
+// into a render path.
+function hash01(n: number): number {
+  let x = (n | 0) * 374761393 + 668265263;
+  x = (x ^ (x >>> 13)) * 1274126177;
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+}
 
 // ---------------------------------------------------------------------------
 // Palette construction — runs once, lazily, on first render.
@@ -216,11 +321,16 @@ function buildPalette(): { cells: PaletteCell[]; filler: string } {
 
   const cells: PaletteCell[] = [];
   for (let byte = 0; byte < 256; byte++) {
-    const target = byte / 255;
-    if (target < 0.05) {
+    const raw = byte / 255;
+    if (raw < 0.05) {
       cells.push({ empty: true });
       continue;
     }
+    // Contrast lift: the face is drawn from soft kernels whose downsampled
+    // mid-tones sat at 0.1–0.3 opacity on the dark panel and barely read.
+    // A gentle gamma pulls those mid-tones up (0.3 → 0.38) before picking
+    // the glyph weight, and the opacity floor rises from 0.1 to 0.25.
+    const target = Math.pow(raw, GAMMA);
     let lo = 0;
     let hi = palette.length - 1;
     while (lo < hi) {
@@ -242,7 +352,7 @@ function buildPalette(): { cells: PaletteCell[]; filler: string } {
         best = e;
       }
     }
-    const alpha = Math.max(1, Math.min(10, Math.round(target * 10)));
+    const alpha = Math.min(1, ALPHA_FLOOR + (1 - ALPHA_FLOOR) * target);
     cells.push({
       empty: false,
       cls: `af-w${best.weight}${best.style === "italic" ? " af-it" : ""}`,
@@ -276,7 +386,15 @@ export function AsciiFlow({
   // Mood is read from a ref inside the RAF loop so we don't tear down/restart
   // the animation when the parent changes status.
   const moodRef = useRef(mood);
-  moodRef.current = mood;
+  // Set only under prefers-reduced-motion: repaints one static frame.
+  const repaintRef = useRef<(() => void) | null>(null);
+
+  // Sync the mood into the ref outside render (the RAF loop reads it), and
+  // under reduced motion repaint the single static frame for the new mood.
+  useEffect(() => {
+    moodRef.current = mood;
+    repaintRef.current?.();
+  }, [mood]);
 
   useEffect(() => {
     const { cells, filler } = buildPalette();
@@ -319,12 +437,35 @@ export function AsciiFlow({
     const thoughtDot = makeStamp(2.4, 2);
     const cheekStamp = makeStamp(10, 7);
 
+    // Face anchors (canvas-space, from the original deployment).
+    const centerX = CANVAS_W * 0.5;
+    const eyeY = CANVAS_H * 0.4;
+    const browBaseY = eyeY - 26;
+    const mouthBaseY = CANVAS_H * 0.74;
+    const cheekY = eyeY + 42;
+    const eyeDx = 35;
+    // Pivot for head tilt / the mood-change pop: between the eyes and mouth.
+    const faceCY = (eyeY + mouthBaseY) * 0.5;
+
+    // Per-frame face-space transform applied by splat(): rotation (head
+    // tilt) and uniform scale (mood-change pop) around the face pivot.
+    let frameCos = 1;
+    let frameSin = 0;
+    let frameScale = 1;
+
     const splat = (
       cx: number,
       cy: number,
       st: ReturnType<typeof makeStamp>,
       mult = 1,
+      transform = true,
     ) => {
+      if (transform) {
+        const px = cx - centerX;
+        const py = cy - faceCY;
+        cx = centerX + (px * frameCos - py * frameSin) * frameScale;
+        cy = faceCY + (px * frameSin + py * frameCos) * frameScale;
+      }
       const gx = Math.round(cx * FIELD_SCALE_X);
       const gy = Math.round(cy * FIELD_SCALE_Y);
       for (let y = -st.ry; y <= st.ry; y++) {
@@ -358,15 +499,8 @@ export function AsciiFlow({
       }
     };
 
-    // Face anchors (canvas-space, from the original deployment).
-    const centerX = CANVAS_W * 0.5;
-    const eyeY = CANVAS_H * 0.4;
-    const browBaseY = eyeY - 26;
-    const mouthBaseY = CANVAS_H * 0.74;
-    const cheekY = eyeY + 42;
-    const eyeDx = 35;
-
-    // Brow: 5 dots from the inner corner to the outer corner.
+    // Brow: 5 dots from the inner corner to the outer corner. browAsym lifts
+    // the left brow and drops the right one by the same amount.
     const drawBrow = (
       eyeCx: number,
       m: MoodParams,
@@ -374,15 +508,16 @@ export function AsciiFlow({
       dy: number,
     ) => {
       const inward = eyeCx < centerX ? 1 : -1;
+      const asym = -inward * m.browAsym;
       const innerX = eyeCx + inward * 14;
       const outerX = eyeCx - inward * 14;
-      const innerY = browBaseY + m.browY + m.browInner;
-      const outerY = browBaseY + m.browY + m.browOuter;
+      const innerY = browBaseY + m.browY + m.browInner + asym;
+      const outerY = browBaseY + m.browY + m.browOuter + asym;
       for (let i = 0; i < 5; i++) {
         const t = i / 4;
         const x = innerX + (outerX - innerX) * t + dx;
         const y = innerY + (outerY - innerY) * t + dy;
-        splat(x, y, browDot, 0.55);
+        splat(x, y, browDot, 0.7);
       }
     };
 
@@ -396,7 +531,7 @@ export function AsciiFlow({
       } else if (open < 0.62) {
         splatArc(x, y, 10, -5, mouthDot, 7, 0.9);
       } else {
-        splat(x, y, eyeSocket, 0.3);
+        splat(x, y, eyeSocket, 0.38);
         const lookX = Math.max(-7, Math.min(7, m.lookX));
         const lookY = Math.max(-7, Math.min(7, m.lookY));
         splat(x + lookX, y + lookY, pupil, 1);
@@ -411,14 +546,40 @@ export function AsciiFlow({
     // mutated field-by-field, never reassigned.
     const current: MoodParams = { ...MOODS[moodRef.current] };
 
-    const paintFrame = (t: number) => {
+    // --- Micro-expression schedulers (all deterministic via hash01) -------
+    // Blink: irregular gaps (2.4–5.6s), ~1 in 5 blinks is a quick double.
+    let blinkIdx = 0;
+    let blinkStart = 1200;
+    const BLINK_MS = 150;
+    // Glance: every 5–9s the pupils jump to a random spot, hold ~450ms, return.
+    let glanceIdx = 0;
+    let glanceStart = 3000;
+    const GLANCE_HOLD_MS = 450;
+    let glanceX = 0;
+    let glanceY = 0;
+    // Brow flash: every 8–14s a 260ms raise of both brows.
+    let flashIdx = 0;
+    let flashStart = 5000;
+    const FLASH_MS = 260;
+    // Mood-change pop: decays every frame, scales the face 1.06 → 1.0.
+    let lastMood: AsciiFlowMood = moodRef.current;
+    let pop = 0;
+
+    const paintFrame = (t: number, snap = false) => {
       field.fill(0);
 
-      // Smooth every mood parameter toward the current target (lerp 0.12).
-      const target = MOODS[moodRef.current];
+      // Smooth every mood parameter toward the current target (lerp 0.12);
+      // `snap` lands on the target immediately (reduced-motion repaints).
+      const mood = moodRef.current;
+      const target = MOODS[mood];
       for (const key of Object.keys(target) as (keyof MoodParams)[]) {
-        current[key] += (target[key] - current[key]) * 0.12;
+        current[key] = snap ? target[key] : current[key] + (target[key] - current[key]) * 0.12;
       }
+      if (mood !== lastMood) {
+        lastMood = mood;
+        pop = snap ? 0 : 1;
+      }
+      pop *= 0.82;
 
       // Continuous gentle motion so the face never sits perfectly still.
       const breath = Math.sin(t * 0.0016) * 1.2;
@@ -426,18 +587,69 @@ export function AsciiFlow({
       const dartX = Math.sin(t * 0.0007) * 3 + Math.sin(t * 0.0019) * 1.2;
       const dartY = Math.sin(t * 0.0005) * 1.6;
 
-      // Blink: smooth 150ms dip of eyeOpen every 3.8s, mood-independent.
-      const blinkPhase = t % 3800;
-      const blink =
-        blinkPhase < 150 ? 1 - Math.sin((blinkPhase / 150) * Math.PI) : 1;
+      // Blink: smooth dip of eyeOpen on an irregular schedule.
+      let blink = 1;
+      if (t >= blinkStart) {
+        const phase = t - blinkStart;
+        if (phase < BLINK_MS) {
+          blink = 1 - Math.sin((phase / BLINK_MS) * Math.PI);
+        } else {
+          const isDouble = hash01(blinkIdx * 7 + 3) < 0.2;
+          blinkStart = t + (isDouble ? 180 : 2400 + hash01(blinkIdx) * 3200);
+          blinkIdx++;
+        }
+      }
 
+      // Glance: fast saccade toward a hashed target, hold, then drift back.
+      let glanceTX = 0;
+      let glanceTY = 0;
+      if (t >= glanceStart) {
+        const phase = t - glanceStart;
+        if (phase < GLANCE_HOLD_MS) {
+          glanceTX = (hash01(glanceIdx * 11 + 1) - 0.5) * 12;
+          glanceTY = (hash01(glanceIdx * 11 + 5) - 0.5) * 6;
+        } else {
+          glanceStart = t + 5000 + hash01(glanceIdx * 11 + 9) * 4000;
+          glanceIdx++;
+        }
+      }
+      const glanceRate = glanceTX !== 0 || glanceTY !== 0 ? 0.45 : 0.15;
+      glanceX += (glanceTX - glanceX) * glanceRate;
+      glanceY += (glanceTY - glanceY) * glanceRate;
+
+      // Brow flash: short symmetric raise, skipped while concerned so the
+      // knitted brows stay legible.
+      let flash = 0;
+      if (t >= flashStart) {
+        const phase = t - flashStart;
+        if (phase < FLASH_MS) {
+          flash = mood === "concerned" ? 0 : -3 * Math.sin((phase / FLASH_MS) * Math.PI);
+        } else {
+          flashStart = t + 8000 + hash01(flashIdx * 13 + 2) * 6000;
+          flashIdx++;
+        }
+      }
+
+      // Speech chatter: two incommensurate sines so the mouth doesn't pulse
+      // like a metronome. Scaled by the smoothed `talk` param.
+      const chatter = 0.5 + 0.5 * Math.sin(t * 0.016 + Math.sin(t * 0.0043) * 2);
+      const talk = Math.max(0, current.talk);
+
+      // Head tilt + pop transform for this frame.
+      const angle = current.tilt + sway * 0.004;
+      frameCos = Math.cos(angle);
+      frameSin = Math.sin(angle);
+      frameScale = 1 + pop * 0.06;
+
+      const scanX = Math.sin(t * 0.0028) * current.scan;
       const m: MoodParams = {
         ...current,
+        browY: current.browY + flash,
         eyeOpen: current.eyeOpen * blink,
-        lookX: current.lookX + dartX * 0.6,
-        lookY: current.lookY + dartY * 0.6,
+        lookX: current.lookX + dartX * 0.6 + glanceX + scanX,
+        lookY: current.lookY + dartY * 0.6 + glanceY,
       };
-      const isThinking = moodRef.current === "thinking";
+      const isThinking = mood === "thinking";
 
       const leftEyeX = centerX - eyeDx;
       const rightEyeX = centerX + eyeDx;
@@ -452,16 +664,20 @@ export function AsciiFlow({
         splat(rightEyeX + sway, cheekY + breath, cheekStamp, cheekMult);
       }
 
-      // Mouth arc (11 dots) + optional open-mouth "o" splat.
+      // Mouth arc (11 dots) + optional open-mouth "o" splat. While talking
+      // the opening and width chatter with the speech oscillator.
       const mouthX = centerX + sway;
       const mouthY = mouthBaseY + current.mouthY + breath;
-      splatArc(mouthX, mouthY, current.mouthW / 2, current.mouthCurve, mouthDot, 11, 0.95);
-      if (current.mouthOpen > 0.6) {
-        const openMult = Math.min(1, current.mouthOpen / 7);
+      const mouthW = current.mouthW + talk * (chatter - 0.5) * 8;
+      const mouthOpen = current.mouthOpen * (1 - talk * 0.85 * (1 - chatter));
+      splatArc(mouthX, mouthY, mouthW / 2, current.mouthCurve, mouthDot, 11, 0.95);
+      if (mouthOpen > 0.6) {
+        const openMult = Math.min(1, mouthOpen / 7);
         splat(mouthX, mouthY + current.mouthCurve * 0.4, mouthOpenStamp, 0.8 * openMult);
       }
 
-      // Thinking mood: three thought dots pulsing in a rising line.
+      // Thinking mood: three thought dots pulsing in a rising line. Drawn in
+      // canvas space (no tilt) so they float free of the head.
       if (isThinking) {
         for (let i = 0; i < 3; i++) {
           const phase = (t * 0.0011 + i * 0.33) % 1;
@@ -469,7 +685,7 @@ export function AsciiFlow({
           if (alpha <= 0.1) continue;
           const dx = CANVAS_W * (0.72 + i * 0.08);
           const dy = CANVAS_H * (0.2 - i * 0.05) + breath * 0.5;
-          splat(dx, dy, thoughtDot, alpha);
+          splat(dx, dy, thoughtDot, alpha, false);
         }
       }
 
@@ -504,8 +720,8 @@ export function AsciiFlow({
             rowHtml += `<span class="af-e" style="opacity:0">${escChar(filler).repeat(run)}</span>`;
             run = 0;
           }
-          // Opacity inlined on the old 0.1 → 1.0 linear ramp.
-          rowHtml += `<span class="${cell.cls}" style="opacity:${(cell.alpha / 10).toFixed(1)}">${cell.char}</span>`;
+          // Opacity inlined: ALPHA_FLOOR → 1.0 ramp over the gamma-lifted brightness.
+          rowHtml += `<span class="${cell.cls}" style="opacity:${cell.alpha.toFixed(2)}">${cell.char}</span>`;
         }
         if (run > 0) {
           rowHtml += `<span class="af-e" style="opacity:0">${escChar(filler).repeat(run)}</span>`;
@@ -525,12 +741,16 @@ export function AsciiFlow({
     };
 
     if (reducedMotion) {
-      paintFrame(0);
+      // Static: one frame now, and one more per mood change (see the effect
+      // below) so the expression still tracks the agent without animating.
+      paintFrame(0, true);
+      repaintRef.current = () => paintFrame(0, true);
     } else {
       raf = requestAnimationFrame(tick);
     }
     return () => {
       running = false;
+      repaintRef.current = null;
       cancelAnimationFrame(raf);
     };
   }, []);
@@ -545,17 +765,8 @@ export function AsciiFlow({
       // There's no semantic HTML element for generated ASCII art.
       // oxlint-disable-next-line react-doctor/prefer-tag-over-role
       role="img"
-      aria-label={
-        mood === "thinking"
-          ? "Strata Agent — thinking face"
-          : mood === "excited"
-            ? "Strata Agent — watching the pipeline run"
-            : mood === "happy"
-              ? "Strata Agent — happy face"
-              : mood === "concerned"
-                ? "Strata Agent — concerned face"
-                : "Strata Agent — smiling face"
-      }
+      aria-label={MOOD_LABELS[mood]}
+      data-mood={mood}
     />
   );
 }

@@ -26,12 +26,19 @@ test("agent creates pipeline and run-all turns every stage green", async ({ page
 
   await page.goto("/");
 
-  // EmptyState renders the hint buttons
+  // Empty state renders the animated face and the hint buttons
   await expect(page.getByText("Strata Agent")).toBeVisible();
+  const face = page.getByRole("img", { name: /Strata Agent/ });
+  await expect(face).toBeVisible();
   const firstHint = page.getByRole("button", { name: /CI\/CD pipeline for Node\.js/i });
   await expect(firstHint).toBeVisible();
 
   await firstHint.click();
+
+  // Regression guard: the face used to unmount with the empty state on the
+  // first message. It must stay visible once the conversation has started.
+  await expect(page.getByText("CI/CD pipeline for Node.js")).toBeVisible();
+  await expect(face).toBeVisible();
 
   // Every card is a labelled region with "pipeline stage" in its aria-label.
   // Cards render as <section> (implicit region role) — matching by role/name
@@ -52,6 +59,9 @@ test("agent creates pipeline and run-all turns every stage green", async ({ page
   // flips to "Running…" while the orchestrator iterates. Disambiguate from
   // the card footers (which also show "running…") by targeting the button.
   await expect(runBtn.filter({ hasText: "Running…" })).toBeVisible({ timeout: 2_000 });
+
+  // While the canvas runs, the face watches the pipeline — and stays put.
+  await expect(face).toHaveAttribute("data-mood", "excited");
 
   // Every stage's aria-label flips to "Status: success" once its simulated
   // run completes. Slowest tech in this pipeline (kubernetes) caps around
