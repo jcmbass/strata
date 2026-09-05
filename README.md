@@ -7,7 +7,7 @@ You type "CI/CD pipeline for Node.js with Docker and Kubernetes deploy" into the
 | | |
 |---|---|
 | **Live demo** | [strata-two-chi.vercel.app](https://strata-two-chi.vercel.app) |
-| **Stack** | React 19 · TypeScript · Vite · Tailwind v4 · FastAPI · `@chenglou/pretext` · `cmdk` · xAI Grok |
+| **Stack** | React 19 · TypeScript · Next.js 16 · Tailwind v4 · FastAPI · `@chenglou/pretext` · `cmdk` · xAI Grok |
 | **Tests** | 32 Python · 52 TypeScript · 1 Playwright E2E |
 | **Code** | ~6.2k LOC across `src/` (React) + `api/` (FastAPI proxy) |
 
@@ -23,7 +23,7 @@ It is not a wireframe of a pipeline tool. It is the engine that would sit undern
 
 ```mermaid
 flowchart LR
-    subgraph Browser["Browser (React + Vite)"]
+    subgraph Browser["Browser (React + Next.js)"]
         Canvas["Canvas<br/>pan/zoom · drag/resize<br/>SVG connectors"]
         Cards["Cards<br/>Pretext log reflow<br/>run-state machine"]
         Chat["Chat panel<br/>SSE consumer<br/>command palette"]
@@ -101,11 +101,11 @@ python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt         # FastAPI + httpx + python-dotenv
 
 cp .env.example .env.local              # then add XAI_API_KEY=…
-pnpm dev                                # Vite on :5173
+pnpm dev                                # Next.js on :3000
 uvicorn api.agent:app --reload --port 8000   # FastAPI in another shell
 ```
 
-Vite proxies `/api/*` to `localhost:8000` in dev. In production both are served from the same Vercel project.
+Next.js rewrites `/api/*` to `localhost:8000` in dev (see `next.config.ts`). In production both are served from the same Vercel project.
 
 Useful one-liners:
 
@@ -113,7 +113,7 @@ Useful one-liners:
 pnpm test                # 52 vitest, jsdom + RTL
 pytest                   # 32 pytest, no I/O
 pnpm test:e2e            # Playwright agent flow with mocked SSE
-pnpm build               # tsc -b + vite build
+pnpm build               # next build (production bundle)
 ```
 
 ## Project layout
