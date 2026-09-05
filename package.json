@@ -12,7 +12,6 @@
     "preinstall": "node scripts/enforce-pnpm.mjs",
     "preview": "next start",
     "start": "next start",
-    "start": "next start",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

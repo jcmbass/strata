@@ -33,6 +33,7 @@
   "include": [
     "src",
     "app",
+    "e2e",
     "next-env.d.ts",
     "vitest.config.ts",
     "playwright.config.ts",

@@ -38,6 +38,7 @@ __pycache__/
 # Next.js
 /.next/
 next-env.d.ts
+*.tsbuildinfo
 
 # Next.js dev auto-generated agent docs
 /AGENTS.md
