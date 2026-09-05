@@ -34,3 +34,12 @@ __pycache__/
 /playwright-report/
 /playwright/.cache/
 .vercel
+
+# Next.js
+/.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# Next.js dev auto-generated agent docs
+/AGENTS.md
+/CLAUDE.md

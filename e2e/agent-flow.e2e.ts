@@ -33,8 +33,11 @@ test("agent creates pipeline and run-all turns every stage green", async ({ page
 
   await firstHint.click();
 
-  // Every card is a role="region" with "pipeline stage" in its aria-label.
-  const stages = page.locator('[role="region"][aria-label*="pipeline stage"]');
+  // Every card is a labelled region with "pipeline stage" in its aria-label.
+  // Cards render as <section> (implicit region role) — matching by role/name
+  // instead of the [role="region"] attribute selector, which stopped matching
+  // when the explicit role attribute was dropped (commit 2a1fa75).
+  const stages = page.getByRole("region", { name: /pipeline stage/ });
   await expect(stages).toHaveCount(EXPECTED_STAGE_COUNT, { timeout: 8_000 });
 
   // The pipeline controls overlay shows the stage/link count once cards exist.
@@ -53,10 +56,11 @@ test("agent creates pipeline and run-all turns every stage green", async ({ page
   // Every stage's aria-label flips to "Status: success" once its simulated
   // run completes. Slowest tech in this pipeline (kubernetes) caps around
   // ~2.6s and runs after 4 previous waves, so allow generous time.
-  const successCards = page.locator('[role="region"][aria-label*="Status: success"]');
+  // Same role-based matching as the stage count above (see note there).
+  const successCards = page.getByRole("region", { name: /Status: success/ });
   await expect(successCards).toHaveCount(EXPECTED_STAGE_COUNT, { timeout: 25_000 });
 
   // And no stages are stuck in failed.
-  const failedCards = page.locator('[role="region"][aria-label*="Status: failed"]');
+  const failedCards = page.getByRole("region", { name: /Status: failed/ });
   await expect(failedCards).toHaveCount(0);
 });

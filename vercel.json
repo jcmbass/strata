@@ -1,7 +1,5 @@
 {
-  "buildCommand": "pnpm build",
-  "outputDirectory": "dist",
-  "framework": "vite",
+  "framework": "nextjs",
   "functions": {
     "api/agent.py": {
       "maxDuration": 60
