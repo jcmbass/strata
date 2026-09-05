@@ -8,12 +8,13 @@ const nextConfig: NextConfig = {
       {
         source: "/api/agent/:path*",
         // Dev: proxy to the local uvicorn server (same role as the
-        // server.proxy block in vite.config.ts). Prod: same-path
-        // passthrough to the /api/agent Vercel function — mirrors
-        // the rewrite vercel.json declares today.
+        // server.proxy block in vite.config.ts). Prod: hand the FULL
+        // subpath (/api/agent/chat, /api/agent/health, …) to the
+        // /api/agent Vercel function — dropping :path* here would
+        // flatten POST /api/agent/chat to /api/agent and 404.
         destination: isDev
           ? "http://localhost:8000/api/agent/:path*"
-          : "/api/agent",
+          : "/api/agent/:path*",
       },
     ];
   },
