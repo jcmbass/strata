@@ -3,8 +3,12 @@ import { defineConfig, devices } from "@playwright/test";
 /**
  * Strata E2E config — single chromium project, single happy-path test.
  *
- * The dev server (Vite on :5173) must be reachable. If you already have
- * `npm run dev` running, Playwright reuses it. Otherwise it spawns one.
+ * The dev server (Next.js on :3000) must be reachable. If you already have
+ * `pnpm dev:next` running, Playwright reuses it. Otherwise it spawns one.
+ * Next + client-side mount is slower than Vite, hence the 120s webServer
+ * timeout. Note: the `loading` fallback in app/page.tsx renders an empty
+ * canvas-colored div — the specs wait on real app elements (e.g. the
+ * "Strata Agent" heading), never on that fallback.
  *
  * The xAI proxy (uvicorn on :8000) is NOT required: tests intercept
  * /api/agent/chat at the browser layer with `page.route`, so no real
@@ -22,7 +26,7 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 8_000 },
   use: {
-    baseURL: "http://localhost:5173",
+    baseURL: "http://localhost:3000",
     trace: "retain-on-failure",
     video: "retain-on-failure",
     screenshot: "only-on-failure",
@@ -34,10 +38,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run dev",
-    url: "http://localhost:5173",
+    command: "pnpm dev:next",
+    url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
+    timeout: 120_000,
     stdout: "ignore",
     stderr: "pipe",
   },
