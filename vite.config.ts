@@ -1,4 +1,3 @@
-/// <reference types="vitest/config" />
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -22,10 +21,5 @@ export default defineConfig({
       },
     },
   },
-  test: {
-    environment: "jsdom",
-    setupFiles: ["./src/tests/setup.ts"],
-    globals: true,
-    css: false,
-  },
+  // The Vitest config now lives in vitest.config.ts (Next.js migration, F3).
 })
