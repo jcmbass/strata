@@ -3,7 +3,7 @@ import "../src/index.css";
 
 export const metadata: Metadata = {
   title: "Strata — Enterprise Workflow Canvas",
-  icons: { icon: "/favicon.svg" },
+  icons: { icon: { url: "/favicon.svg", type: "image/svg+xml" } },
 };
 
 export default function RootLayout({
@@ -11,7 +11,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body className="bg-canvas">{children}</body>
     </html>
   );
 }
